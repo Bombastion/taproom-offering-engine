@@ -1,5 +1,6 @@
 import rateLimit from 'express-rate-limit';
 import { Request, Response } from 'express';
+import { printStamp } from '../print/stamp';
 
 // A generous backstop against scripted abuse of the whole app. Not meant to interfere with
 // normal traffic — including the public "currently on tap" widget, which may be polled every
@@ -59,5 +60,6 @@ export const expensiveFormatLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: 'Too many menu-export requests from this address. Please wait a minute and try again.',
-  skip: (req: Request) => req.query.format !== 'digital' && req.query.format !== 'print',
+  // A print request with no stamp is only answered with a redirect (see print/stamp.ts), which costs nothing
+  skip: (req: Request) => (req.query.format !== 'digital' && req.query.format !== 'print') || (req.query.format === 'print' && printStamp(req.query) === null),
 });

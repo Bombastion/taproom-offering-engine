@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { json, mockApi, renderApp, status } from '../utils';
 import { breweries, menu } from '../fixtures';
@@ -21,6 +21,21 @@ describe('MenuPage', () => {
     expect(screen.getByRole('link', { name: 'Print menu (PDF)' })).toHaveAttribute('href', '/menus/m1?format=print');
     expect(screen.getByRole('link', { name: 'Menu board images' })).toHaveAttribute('href', '/menus/m1?format=digital');
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Menus');
+  });
+
+  it('gives the print PDF a new address each time its link is clicked, so a browser cannot show an old copy', async () => {
+    mockApi({ 'GET /api/menus/m1': json(menu) });
+    vi.spyOn(Date, 'now').mockReturnValue(1796079600000);
+    renderApp('/menus/m1');
+    const link = await screen.findByRole('link', { name: 'Print menu (PDF)' });
+    expect(link).toHaveAttribute('href', '/menus/m1?format=print');
+    // Stop the browser following the link, in jsdom
+    link.addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(link);
+    expect(link).toHaveAttribute('href', '/menus/m1?format=print&v=1796079600000');
+    vi.spyOn(Date, 'now').mockReturnValue(1796079600500);
+    fireEvent.click(link);
+    expect(link).toHaveAttribute('href', '/menus/m1?format=print&v=1796079600500');
   });
 
   it('counts inactive items on a section, naming only the active ones', async () => {

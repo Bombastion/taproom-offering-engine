@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, errorMessage, hiddenOnText, MenuDetail, plural } from '../api';
+import { api, errorMessage, hiddenOnText, MenuDetail, plural, stampPrintLink } from '../api';
 import { PageHeader, Screen } from '../components/Screen';
 import { ChevronRight, DesignIcon, PencilIcon, PlusIcon, PrintIcon, ReorderIcon, ScreenIcon } from '../components/Icons';
 import { ChipSection } from '../components/ChipSection';
@@ -75,7 +75,7 @@ export function MenuPage() {
                 <Link className="chip" to={`/menus/${menuId}/design/print`}>
                   <DesignIcon />Design print menu
                 </Link>
-                <a className="chip" href={`/menus/${menuId}?format=print`} target="_blank" rel="noopener">
+                <a className="chip" href={`/menus/${menuId}?format=print`} target="_blank" rel="noopener" onClick={(e) => stampPrintLink(e, menuId)}>
                   <PrintIcon />Print menu (PDF)
                 </a>
               </ChipSection>

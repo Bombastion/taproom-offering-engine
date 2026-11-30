@@ -203,7 +203,33 @@ describe('?format=print', () => {
     expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe('%PDF-');
   });
 
-  it('is saved under a new name each time it is drawn, so no browser can show an older copy by name', async () => {
+  it('sends an address with no stamp on to the same address with one, which is never kept', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-30T23:00:00.000Z'));
+      const res = await request(app).get(`/menus/${data.menu.id}?format=print`).redirects(0);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(`/menus/${data.menu.id}?format=print&v=1796079600000`);
+      expect(res.headers['cache-control']).toBe('no-store');
+      // Other parts of the address stay, and a stamp that is not a number is replaced
+      const other = await request(app).get(`/menus/${data.menu.id}?v=abc&format=print&x=1`).redirects(0);
+      expect(other.headers.location).toBe(`/menus/${data.menu.id}?v=1796079600000&format=print&x=1`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws the PDF for a stamped address, with the stamp in its name and nothing kept', async () => {
+    const res = await request(app).get(`/menus/${data.menu.id}?format=print&v=1796079600000`).redirects(0).buffer(true).parse((response, callback) => {
+      response.on('data', () => {});
+      response.on('end', () => callback(null, null));
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toBe('inline; filename="currently-on-tap-1796079600000.pdf"');
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('is saved under a new name each time it is asked for', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date('2026-11-30T23:00:00.000Z'));
@@ -215,6 +241,10 @@ describe('?format=print', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('still 404s for a menu that does not exist, without redirecting', async () => {
+    expect((await request(app).get('/menus/nope?format=print').redirects(0)).status).toBe(404);
   });
 
   it("lists each section's items in their configured order", async () => {

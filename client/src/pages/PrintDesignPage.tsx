@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, errorMessage } from '../api';
+import { api, errorMessage, stampPrintLink } from '../api';
 import { applyPreset, PrintDesignState } from '../design';
 import { useDesignHistory } from '../useDesignHistory';
 import { useLeaveWarning, useUndoKeys } from '../useDesignGuards';
@@ -128,7 +128,7 @@ export function PrintDesignPage() {
               <button type="button" className="chip" onClick={() => setChoosingPreset(true)}>
                 Presets
               </button>
-              <a className="chip" href={`/menus/${menuId}?format=print`} target="_blank" rel="noopener">
+              <a className="chip" href={`/menus/${menuId}?format=print`} target="_blank" rel="noopener" onClick={(e) => stampPrintLink(e, menuId)}>
                 Saved PDF
               </a>
               {!saved.data.isDefault && (
