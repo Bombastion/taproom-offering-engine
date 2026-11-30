@@ -10,10 +10,12 @@ import { defaultPrintDesign, parsePrintDesign } from '../models/menuDesign';
 import { buildPrintModel } from '../print/model';
 import { renderPrintPdf } from '../print/pdf';
 
-// The name the print menu PDF is saved under: the menu's name, plain letters and digits only
-function pdfFileName(menu: Menu): string {
+// The name the print menu PDF is saved under: the menu's name (plain letters and digits only) and the
+// time it was drawn, in milliseconds. Every request gets a new name, so a browser that keeps files by
+// name (Chrome on Android saves the PDF and opens the saved copy) can't show an older menu's file.
+function pdfFileName(menu: Menu, now: number = Date.now()): string {
   const name = (menu.displayName ?? menu.internalName ?? '').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
-  return `${name || 'menu'}.pdf`;
+  return `${name || 'menu'}-${now}.pdf`;
 }
 
 // The public, read-only menu formats (no login): the raw menu as JSON, the nested JSON the Wix
@@ -151,6 +153,8 @@ export class MenusRoutes extends Routes {
         const { pdf } = await renderPrintPdf(model, design);
         // Inline, so the browser's PDF viewer opens it (with its own print and download buttons)
         res.setHeader('Content-Type', 'application/pdf');
+        // The menu changes whenever it is edited, so no browser or proxy may keep or reuse a copy
+        res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Content-Disposition', `inline; filename="${pdfFileName(result)}"`);
         res.send(pdf);
         return

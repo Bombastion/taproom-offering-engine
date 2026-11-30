@@ -197,8 +197,24 @@ describe('?format=print', () => {
     const { res, pdf } = await printOf(data.menu.id);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/^application\/pdf/);
-    expect(res.headers['content-disposition']).toBe('inline; filename="currently-on-tap.pdf"');
+    expect(res.headers['content-disposition']).toMatch(/^inline; filename="currently-on-tap-\d{13}\.pdf"$/);
+    // Never kept: the menu changes whenever it is edited
+    expect(res.headers['cache-control']).toBe('no-store');
     expect(Buffer.from(pdf.subarray(0, 5)).toString()).toBe('%PDF-');
+  });
+
+  it('is saved under a new name each time it is drawn, so no browser can show an older copy by name', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-30T23:00:00.000Z'));
+      const first = (await printOf(data.menu.id)).res.headers['content-disposition'];
+      vi.setSystemTime(new Date('2026-11-30T23:00:00.001Z'));
+      const second = (await printOf(data.menu.id)).res.headers['content-disposition'];
+      expect(first).toBe('inline; filename="currently-on-tap-1796079600000.pdf"');
+      expect(second).toBe('inline; filename="currently-on-tap-1796079600001.pdf"');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists each section's items in their configured order", async () => {
