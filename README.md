@@ -498,7 +498,7 @@ Menu IDs are visible in the admin app's URLs (`/admin/menus/<menuId>`).
 | --- | ------- |
 | `/menus/<menuId>` or `?format=json` | The menu as JSON |
 | `/menus/<menuId>?format=widget` | Nested JSON (sections and items, with no pour sizes or prices) for the Wix widget |
-| `/menus/<menuId>?format=print` | Printable menu as a PDF (shown in the browser's PDF viewer) |
+| `/menus/<menuId>?format=print` | Printable menu as a PDF (shown in the browser's PDF viewer). It redirects to the same address with `&v=<time in ms>` added, so every request is for an address no browser has kept a copy of; the PDF is drawn for that one |
 | `/menus/<menuId>?format=digital` | Menu board for the TV: a ZIP of PNG images, one per page (1080×1920) |
 | `/menus/<menuId>?format=digital&page=<n>` | Just page `n` (starting at 1) of the menu board, as a PNG |
 

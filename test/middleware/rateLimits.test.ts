@@ -117,23 +117,31 @@ describe('rate limits', () => {
   });
 
   describe('expensiveFormatLimiter', () => {
-    it.each(['digital', 'print'])('allows 10 ?format=%s requests a minute per address', async (format) => {
+    // A print address has a stamp when it is the one the PDF is drawn for (see print/stamp.ts)
+    it.each([['digital', 'format=digital'], ['print', 'format=print&v=1796079600000']])('allows 10 ?format=%s requests a minute per address', async (_format, query) => {
       const ip = nextIp();
       for (let i = 0; i < 10; i++) {
-        expect((await request(app).get(`/menus/abc?format=${format}`).set('X-Forwarded-For', ip)).status).toBe(200);
+        expect((await request(app).get(`/menus/abc?${query}`).set('X-Forwarded-For', ip)).status).toBe(200);
       }
-      const blocked = await request(app).get(`/menus/abc?format=${format}`).set('X-Forwarded-For', ip);
+      const blocked = await request(app).get(`/menus/abc?${query}`).set('X-Forwarded-For', ip);
       expect(blocked.status).toBe(429);
       expect(blocked.text).toMatch(/Too many menu-export requests/);
+    });
+
+    it("doesn't count a print request with no stamp, which is only answered with a redirect", async () => {
+      const ip = nextIp();
+      for (let i = 0; i < 30; i++) {
+        expect((await request(app).get('/menus/abc?format=print').set('X-Forwarded-For', ip)).status).toBe(200);
+      }
     });
 
     it('shares one budget between the two expensive formats', async () => {
       const ip = nextIp();
       for (let i = 0; i < 5; i++) {
         await request(app).get('/menus/abc?format=digital').set('X-Forwarded-For', ip);
-        await request(app).get('/menus/abc?format=print').set('X-Forwarded-For', ip);
+        await request(app).get('/menus/abc?format=print&v=1796079600000').set('X-Forwarded-For', ip);
       }
-      expect((await request(app).get('/menus/abc?format=print').set('X-Forwarded-For', ip)).status).toBe(429);
+      expect((await request(app).get('/menus/abc?format=print&v=1796079600001').set('X-Forwarded-For', ip)).status).toBe(429);
     });
 
     it("doesn't limit the cheap formats", async () => {

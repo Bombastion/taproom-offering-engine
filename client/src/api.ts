@@ -347,6 +347,17 @@ export const api = {
     request<{ pages: string[] }>('POST', `/menus/${encodeURIComponent(menuId)}/design/board/preview`, { design }, { signal }),
 };
 
+// The address of a menu's print PDF, with the time in it so that it is never one the browser has
+// kept a copy of (the server does the same for an address without one; see print/stamp.ts there)
+export function printMenuUrl(menuId: string, now: number = Date.now()): string {
+  return `/menus/${encodeURIComponent(menuId)}?format=print&v=${now}`;
+}
+
+// For a link to the print PDF: gives it a new address when it is clicked, whatever it was drawn with
+export function stampPrintLink(event: { currentTarget: HTMLAnchorElement }, menuId: string): void {
+  event.currentTarget.href = printMenuUrl(menuId);
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return 'Something went wrong.';

@@ -135,9 +135,9 @@ export function pagePixels(pdf: Uint8Array, pageNumber = 1, scale = 1) {
 export const hex = (color: string) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
 export const near = (actual: number[], expected: number[], tolerance = 4) => actual.every((value, i) => Math.abs(value - expected[i]) <= tolerance);
 
-// Requests a PDF from an app: the response, and its body as bytes
+// Requests a PDF from an app (following the print view's redirect to its stamped address): the response, and its body as bytes
 export async function getPdf(app: Express, url: string) {
-  const res = await request(app).get(url).buffer(true).parse((response, callback) => {
+  const res = await request(app).get(url).redirects(1).buffer(true).parse((response, callback) => {
     const chunks: Buffer[] = [];
     response.on('data', (chunk: Buffer) => chunks.push(chunk));
     response.on('end', () => callback(null, Buffer.concat(chunks)));
