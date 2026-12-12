@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import pdfkit from 'pdfkit';
 import * as mupdf from 'mupdf';
-import { renderBoardPages } from '../../board/render';
+import { BoardMeasure, layoutBoard, lastPageScale, renderBoardPages } from '../../board/render';
 import { BoardDesign, boardDesignPresets, defaultBoardDesign } from '../../models/boardDesign';
 import { blueBoardDesign } from './designs';
 import { FONTS } from '../../models/fonts';
@@ -390,6 +390,133 @@ describe('item rows', () => {
   it('start a new page before they would run into the bottom', async () => {
     const pages = await renderBoardPages(modelOf([['Drafts', manyItems(40)]]), blueBoardDesign());
     expect(pages.length).toBeGreaterThan(2);
+  });
+});
+
+describe('the last page', () => {
+  describe('the scale chosen', () => {
+    const scaleFor = (measure: (scale: number) => BoardMeasure) => lastPageScale(measure);
+
+    it('is 1 for a menu on a single page, however empty it is', () => {
+      expect(scaleFor(() => ({ pages: 1, fill: 0.1 }))).toBe(1);
+    });
+
+    it('is 1 when the last page is at least half full', () => {
+      expect(scaleFor(() => ({ pages: 3, fill: 0.5 }))).toBe(1);
+      expect(scaleFor(() => ({ pages: 3, fill: 0.9 }))).toBe(1);
+    });
+
+    it('grows the items, between a quarter and half full, just until the last page is half full', () => {
+      const measure = (scale: number) => ({ pages: 2, fill: 0.4 * scale });
+      const scale = scaleFor(measure);
+      expect(scale).toBeGreaterThanOrEqual(1.25);
+      expect(scale).toBeLessThan(1.27);
+      // exactly a quarter full counts as between
+      expect(scaleFor((at) => ({ pages: 2, fill: 0.25 * at * at }))).toBeGreaterThan(1.41);
+    });
+
+    it('shrinks the items, under a quarter full, to the largest size that needs a page fewer', () => {
+      const measure = (scale: number) => ({ pages: scale > 0.8 ? 3 : 2, fill: 0.1 });
+      const scale = scaleFor(measure);
+      expect(measure(scale).pages).toBe(2);
+      expect(scale).toBeGreaterThan(0.79);
+      expect(scale).toBeLessThanOrEqual(0.8);
+    });
+
+    it('shrinks when growing would add a page before the last one is half full', () => {
+      const measure = (scale: number) => ({ pages: scale > 1.1 ? 3 : scale > 0.8 ? 2 : 1, fill: 0.4 });
+      const scale = scaleFor(measure);
+      expect(measure(scale).pages).toBe(1);
+      expect(scale).toBeLessThanOrEqual(0.8);
+    });
+
+    it('grows when shrinking could not get rid of a page, even from under a quarter full', () => {
+      const scale = scaleFor((at) => ({ pages: 3, fill: 0.24 * at * at }));
+      expect(scale).toBeGreaterThan(1.44);
+      expect(scale).toBeLessThan(1.46);
+    });
+
+    it('leaves the items alone when neither is possible', () => {
+      expect(scaleFor((at) => ({ pages: at === 1 ? 2 : 3, fill: 0.4 }))).toBe(1);
+    });
+
+    it('never goes outside the range allowed', () => {
+      const bigger = scaleFor((at) => ({ pages: 2, fill: at >= 2 ? 0.6 : 0.4 }));
+      expect(bigger).toBe(1);
+      const smaller = scaleFor((at) => ({ pages: at < 0.5 ? 2 : 3, fill: 0.1 }));
+      expect(smaller).toBe(1);
+    });
+  });
+
+  describe('on the board', () => {
+    // What the menu board makes of one section of 1 to 45 beers, found once
+    const layouts = new Map<number, Awaited<ReturnType<typeof layoutBoard>>['info']>();
+    beforeAll(async () => {
+      for (let count = 1; count <= 45; count++) layouts.set(count, (await layoutBoard(modelOf([['Drafts', manyItems(count)]]), blueBoardDesign())).info);
+    }, 120_000);
+    const counts = (wanted: (info: ReturnType<typeof layouts.get> & {}) => boolean) => [...layouts].filter(([, info]) => wanted(info)).map(([count]) => count);
+
+    it('leaves a menu alone when its last page is at least half full', () => {
+      const alone = counts((info) => info.naturalPages > 1 && info.naturalLastPageFill >= 0.5);
+      expect(alone.length).toBeGreaterThan(3);
+      for (const count of alone) expect(layouts.get(count), `${count} items`).toMatchObject({ scale: 1, pages: layouts.get(count)!.naturalPages });
+    });
+
+    it('leaves a menu on a single page alone', () => {
+      const single = counts((info) => info.naturalPages === 1);
+      expect(single.length).toBeGreaterThan(3);
+      for (const count of single) expect(layouts.get(count)!.scale, `${count} items`).toBe(1);
+    });
+
+    it('fills the last page half way, on the same pages, when it was between a quarter and half full', () => {
+      const grown = counts((info) => info.scale > 1);
+      expect(grown.length).toBeGreaterThan(0);
+      for (const count of grown) {
+        const info = layouts.get(count)!;
+        expect(info.naturalLastPageFill, `${count} items`).toBeLessThan(0.5);
+        expect(info.pages, `${count} items`).toBe(info.naturalPages);
+        expect(info.lastPageFill, `${count} items`).toBeGreaterThanOrEqual(0.5);
+      }
+    });
+
+    it('drops the last page, by shrinking, when it was less than a quarter full', () => {
+      const shrunk = counts((info) => info.naturalPages > 1 && info.naturalLastPageFill < 0.25);
+      expect(shrunk.length).toBeGreaterThan(0);
+      for (const count of shrunk) {
+        const info = layouts.get(count)!;
+        expect(info.pages, `${count} items`).toBe(info.naturalPages - 1);
+        expect(info.scale, `${count} items`).toBeLessThan(1);
+      }
+    });
+
+    it('draws the pages it says, with everything still inside the margins', async () => {
+      const showcase = [counts((info) => info.scale > 1)[0], counts((info) => info.scale < 1)[0]];
+      for (const count of showcase) {
+        const pages = await renderBoardPages(modelOf([['Drafts', manyItems(count)]]), blueBoardDesign());
+        expect(pages, `${count} items`).toHaveLength(layouts.get(count)!.pages);
+        for (const png of pages) expect(margin(decode(png), 40), `${count} items`).toEqual([]);
+      }
+    });
+
+    it('makes the items bigger when it grows them, and smaller when it shrinks them', async () => {
+      const rowGap = async (count: number) => {
+        const calls = (await textDrawn(modelOf([['Drafts', manyItems(count)]]))).filter((call) => call.drawn.startsWith('Example Brewery'));
+        return (calls[1].y as number) - (calls[0].y as number);
+      };
+      const natural = await rowGap(counts((info) => info.scale === 1 && info.pages > 1)[0]);
+      expect(await rowGap(counts((info) => info.scale > 1)[0])).toBeGreaterThan(natural);
+      expect(await rowGap(counts((info) => info.scale < 1)[0])).toBeLessThan(natural);
+    });
+
+    it('only scales what is below the header', async () => {
+      const count = counts((info) => info.scale > 1)[0];
+      const spy = vi.spyOn(pdfkit.prototype, 'image');
+      await renderBoardPages(modelOf([['Drafts', manyItems(count)]]), blueBoardDesign());
+      // The menu logo (150px) is drawn on every page, whatever the scale
+      const logos = spy.mock.calls.filter(([, , , options]: any[]) => options?.width === 150);
+      expect(logos).toHaveLength(layouts.get(count)!.pages);
+      spy.mockRestore();
+    });
   });
 });
 
