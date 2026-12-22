@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { json, mockApi, renderApp, status } from '../utils';
-import { breweries, containers, menuItem, section } from '../fixtures';
+import { breweries, containers, menu, menuItem, section } from '../fixtures';
 
 const base = '/menus/m1/sections/s1';
 
@@ -34,6 +34,18 @@ describe('ItemEditorPage: new item', () => {
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
     // The item image needs a saved placement to attach to
     expect(screen.queryByRole('region', { name: 'Item image' })).not.toBeInTheDocument();
+  });
+
+  it("starts on the menu's default brewery when it has one", async () => {
+    editorApi({ 'GET /api/menus/m1': json({ ...menu, defaultBreweryId: 'b2' }) });
+    renderApp(`${base}/items/new`);
+    expect(await screen.findByLabelText('Brewery')).toHaveValue('b2');
+  });
+
+  it('starts on the first brewery when the menu has no default', async () => {
+    editorApi({ 'GET /api/menus/m1': json(menu) });
+    renderApp(`${base}/items/new`);
+    expect(await screen.findByLabelText('Brewery')).toHaveValue('b1');
   });
 
   it('highlights missing and invalid fields instead of saving', async () => {
@@ -98,6 +110,15 @@ describe('ItemEditorPage: existing item', () => {
     expect(screen.getByLabelText('Price for Full Pour (Pint glass)')).toHaveValue('8.5');
     expect(screen.getByRole('checkbox', { name: /Taster/ })).not.toBeChecked();
     expect(screen.getByText(/also appears in 2 other places/)).toBeInTheDocument();
+  });
+
+  it("keeps an item with no brewery that way, whatever the menu's default", async () => {
+    editorApi({
+      'GET /api/menus/m1': json({ ...menu, defaultBreweryId: 'b2' }),
+      'GET /api/menu-items/mi1': json({ ...menuItem, item: { ...menuItem.item!, breweryId: null, breweryName: null } }),
+    });
+    renderApp(`${base}/items/mi1`);
+    expect(await screen.findByLabelText('Brewery')).toHaveValue('');
   });
 
   it('saves details and prices together', async () => {

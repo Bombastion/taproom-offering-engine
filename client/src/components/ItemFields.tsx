@@ -14,12 +14,19 @@ export type ItemFieldValues = {
 
 export type FieldErrors = Record<string, string>;
 
-// New items start on the first brewery, since most items are beers
-export function initialItemFields(item: ItemDetail | null | undefined, breweries: Brewery[], isNew: boolean): ItemFieldValues {
+// New items start on a brewery, since most items are beers: the menu's default one when they're being
+// added to a menu that has one, otherwise the first
+export function initialItemFields(
+  item: ItemDetail | null | undefined,
+  breweries: Brewery[],
+  isNew: boolean,
+  defaultBreweryId: string | null = null,
+): ItemFieldValues {
+  const startingBrewery = breweries.find((b) => b.id === defaultBreweryId) ?? breweries[0];
   return {
     displayName: item?.displayName ?? '',
     internalName: item?.internalName ?? '',
-    breweryId: item?.breweryId ?? (isNew ? breweries[0]?.id ?? '' : ''),
+    breweryId: item?.breweryId ?? (isNew ? startingBrewery?.id ?? '' : ''),
     style: item?.style ?? '',
     abv: item?.abv !== null && item?.abv !== undefined ? String(item.abv) : '',
     description: item?.description ?? '',
