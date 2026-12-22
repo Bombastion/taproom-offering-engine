@@ -26,10 +26,12 @@ export function ItemEditorPage() {
     // Always start editing from the latest saved values
     staleTime: 0,
   });
+  // Only for the brewery a new item starts on, so if it can't be loaded the form still opens
+  const menu = useQuery({ queryKey: ['menu', menuId], queryFn: () => api.menu(menuId), enabled: isNew });
 
   const queries = isNew ? [containers, breweries, section] : [containers, breweries, section, menuItem];
   const failed = queries.find((q) => q.isError);
-  const ready = queries.every((q) => q.isSuccess);
+  const ready = queries.every((q) => q.isSuccess) && (!isNew || !menu.isPending);
 
   const basePath = `/menus/${menuId}/sections/${sectionId}`;
   const menuName = section.data?.menu.displayName ?? 'Menu';
@@ -61,6 +63,7 @@ export function ItemEditorPage() {
             existing={isNew ? null : menuItem.data!}
             containers={containers.data!}
             breweries={breweries.data!}
+            defaultBreweryId={menu.data?.defaultBreweryId ?? null}
           />
         )}
       </div>
@@ -89,10 +92,12 @@ type FormProps = {
   existing: MenuItemDetail | null;
   containers: Container[];
   breweries: Brewery[];
+  // The menu's default brewery, which a new item starts on
+  defaultBreweryId: string | null;
 };
 
-function ItemForm({ menuId, sectionId, sectionName, existing, containers, breweries }: FormProps) {
-  const [fields, setFields] = useState(() => initialItemFields(existing?.item, breweries, !existing));
+function ItemForm({ menuId, sectionId, sectionName, existing, containers, breweries, defaultBreweryId }: FormProps) {
+  const [fields, setFields] = useState(() => initialItemFields(existing?.item, breweries, !existing, defaultBreweryId));
   const [pours, setPours] = useState<PourRow[]>(() =>
     containers.map((container) => {
       const price = existing?.pours.find((p) => p.containerId === container.id)?.price;
