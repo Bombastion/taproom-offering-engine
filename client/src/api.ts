@@ -185,6 +185,13 @@ export class ApiError extends Error {
   }
 }
 
+// Called when the server says the signed-in user isn't allowed to do something, which can mean their
+// role has changed since the app last asked (see session.ts)
+let onForbidden: () => void = () => {};
+export function setForbiddenHandler(handler: () => void) {
+  onForbidden = handler;
+}
+
 function friendlyMessage(status: number, body: string): string {
   if (status === 401) return 'Please sign in again.';
   if (status === 429) return body || 'Too many attempts. Please wait a bit and try again.';
@@ -241,6 +248,7 @@ async function request<T>(method: string, path: string, body?: unknown, { signal
     // The session ended (signed out elsewhere, expired, account disabled): back to sign-in. A
     // refused sign-in attempt is a 401 too, but there's no session to end.
     if (response.status === 401 && path !== '/auth/login') setSignedOut();
+    if (response.status === 403 && !path.startsWith('/auth/')) onForbidden();
     throw new ApiError(response.status, friendlyMessage(response.status, text), code, issues);
   }
   if (response.status === 204) return undefined as T;

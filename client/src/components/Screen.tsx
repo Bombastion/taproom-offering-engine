@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { errorMessage } from '../api';
 import { useSignOut } from '../useSignOut';
 import { useIsOperator, usePendingCount } from '../useOrganizations';
+import { useCanEdit } from '../auth';
 import { useToast } from './Toast';
 import { BackIcon, BreweryIcon, ChevronRight, GlassIcon, HomeIcon, ListIcon, MoreIcon, MugIcon, PourIcon } from './Icons';
 
@@ -43,6 +44,8 @@ export function Screen({ barTitle, parent, crumbs, tabs = true, wide = false, fo
   const goBack = useGoBack(parent ?? '/');
   const location = useLocation();
   const main = useRef<HTMLElement>(null);
+  // Every tab but Menus is an editing screen, so readers get no tab bar at all
+  const canEdit = useCanEdit();
 
   // Each screen starts scrolled to the top
   useEffect(() => {
@@ -92,7 +95,7 @@ export function Screen({ barTitle, parent, crumbs, tabs = true, wide = false, fo
 
       {fab}
       {footer}
-      {tabs && !footer && <TabBar />}
+      {tabs && !footer && canEdit && <TabBar />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { api, ApiError } from './api';
+import { api, ApiError, setForbiddenHandler } from './api';
 import { resetSession, setSessionError, setSignedIn, setSignedOut, SessionState, useSessionState } from './auth';
 
 let inFlight: Promise<void> | null = null;
@@ -19,6 +19,20 @@ export function loadSession(): Promise<void> {
     });
   return inFlight;
 }
+
+// Asks again who is signed in, keeping the current screen up meanwhile, so what's offered catches up
+// with a role that has changed. If it can't be asked, things stay as they are.
+let refreshing: Promise<void> | null = null;
+function refreshSession() {
+  refreshing ??= api
+    .me()
+    .then(({ user }) => setSignedIn(user))
+    .catch(() => {})
+    .finally(() => {
+      refreshing = null;
+    });
+}
+setForbiddenHandler(refreshSession);
 
 // The session state, loading it from the server the first time it's needed
 export function useSession(): SessionState {
