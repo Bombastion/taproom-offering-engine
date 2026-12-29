@@ -1,11 +1,9 @@
 import { FormEvent, useState } from 'react';
 import { api, errorMessage } from '../api';
-import { MIN_PASSWORD_LENGTH, SessionUser, useSessionState } from '../auth';
+import { MIN_PASSWORD_LENGTH, ROLE_NAMES, useSessionState } from '../auth';
 import { useSignOut } from '../useSignOut';
 import { PageHeader, Screen } from '../components/Screen';
 import { useToast } from '../components/Toast';
-
-const ROLE_NAMES: Record<SessionUser['role'], string> = { READER: 'Reader', WRITER: 'Writer', ADMIN: 'Admin' };
 
 export function AccountPage() {
   const session = useSessionState();

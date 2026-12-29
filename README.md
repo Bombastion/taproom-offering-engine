@@ -266,11 +266,11 @@ Any changes to the database are applied automatically when the app starts. If yo
 instead, unzip the new version **over the same folder** (keep your `.env` file, and keep the folder's
 name and location), then run `docker compose up --build -d`.
 
-**Staff who need to edit the menu.** Menus, items and breweries belong to an organization, and there's
-no way yet to add a second person to one: someone who requests an account gets a new, empty
-organization, not yours. So people who maintain the same menu sign in with the same account (change its
-password from the Account screen when someone leaves). Separate organizations are for separate
-taprooms. See [Accounts and signing in](#accounts-and-signing-in) for the details.
+**Staff who need to edit the menu.** Invite them to your organization from the **Members** screen, as
+writers (or readers, to only view and download menus). Don't have them request an account from the
+sign-in screen: that makes a new, empty organization, for a separate taproom. If people have been
+sharing one sign-in, give each their own and change the shared password. See
+[Accounts and signing in](#accounts-and-signing-in) for the details.
 
 ## If something goes wrong
 
@@ -451,15 +451,31 @@ belongs to exactly one. Each account has a role in it, and each role includes th
 | ---- | --- |
 | Reader | List and open the organization's menus, and view or download the print PDF and menu board images |
 | Writer | Also edit menus, sections, items, breweries, pour sizes, logos and designs |
-| Admin | Also manage the organization's members (not available yet) |
+| Admin | Also rename the organization and manage its members |
 
-For now every account is the admin of its own organization, since there's no way yet to add a second
-person to one. Roles limit the admin app, not the [public menu links](#public-menu-urls), which anyone
+Whoever requests an organization is its first admin, and adds everyone else (below). Roles limit the admin app, not the [public menu links](#public-menu-urls), which anyone
 with the link can open.
 
 Separately from roles, an account can be an **operator**: whoever runs the installation. The first
 account is one. Operators approve and turn off organizations, and see only their own organization's
 menus and items, like everyone.
+
+#### Adding people to your organization
+
+Admins use the **Members** screen (More menu → Members). The app sends no email, so you copy a link
+and send it however you like.
+
+- **Invite link**, for one person: enter their email and pick a role. They open the link, choose a
+  password and are in straight away. It works once, for 7 days; inviting the same email again
+  replaces it, and you can revoke it before it's used.
+- **Join link**, for your whole staff: anyone who has it can ask to join, and waits until an admin
+  approves them and picks their role (reader unless you change it). The Members menu shows how many
+  are waiting. You can replace the link or turn it off.
+
+A link is shown only when it's made, so make a new one if you lose it. An email address can have only
+one account, in one organization. Admins can change members' roles and disable or re-enable them,
+but not their own, so an organization always keeps an active admin. Only an operator can disable an
+operator. An invite stops working if the admin who made it is no longer an admin. Requests to join are limited to 30 an hour per IP address.
 
 #### Requesting and approving organizations
 
@@ -478,7 +494,7 @@ which keeps the email taken. Operators can't disable their own organization, or 
 last active operator. Everyone can change their own password on the Account screen (More menu →
 Account); that signs their other browsers out.
 
-To stop taking new requests, set `TOE_SIGNUP_ENABLED=false` in `.env` and restart. The "Request one"
+To stop taking new organization requests (invite and join links keep working), set `TOE_SIGNUP_ENABLED=false` in `.env` and restart. The "Request one"
 link disappears and the server refuses new requests. Existing accounts, and requests already
 waiting for approval, are unaffected.
 

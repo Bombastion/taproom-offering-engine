@@ -3,10 +3,11 @@ import { DataProvider } from './storage/providers';
 import { MenusRoutes } from './routes/menus';
 import { ApiRoutes } from './routes/api';
 import { OperatorRoutes } from './routes/operator';
+import { OrganizationRoutes } from './routes/organization';
 import { AuthRoutes } from './routes/auth';
-import { isApiPath, requireOperator, requireSession, sameOriginWrites, sessionMiddleware } from './middleware/auth';
+import { isApiPath, requireOperator, requireOrganizationAdmin, requireSession, sameOriginWrites, sessionMiddleware } from './middleware/auth';
 import helmet from 'helmet';
-import { generalLimiter, loginLimiter, expensiveFormatLimiter, passwordLimiter, signupLimiter } from './middleware/rateLimits';
+import { generalLimiter, loginLimiter, expensiveFormatLimiter, passwordLimiter, signupLimiter, linkLimiter, joinLimiter } from './middleware/rateLimits';
 
 // Builds the Express app (middleware, views and routes) around the given data provider, without
 // starting to listen. server.ts wires it to Postgres and starts it; the tests build it around an
@@ -80,10 +81,14 @@ export function createApp(dataProvider: DataProvider): Express {
   // the current password when changing it
   app.use('/api/auth/signup', signupLimiter);
   app.use('/api/auth/password', passwordLimiter);
+  app.use(['/api/auth/invite', '/api/auth/join'], linkLimiter);
+  app.use('/api/auth/join/request', joinLimiter);
   app.use('/api/auth', new AuthRoutes(dataProvider).router);
   // Approving and disabling organizations; operators only. Before ApiRoutes, whose catch-all would
   // answer these with a 404.
   app.use('/api/operator', requireOperator, new OperatorRoutes(dataProvider).router);
+  // Members, invitations and the join link; the organization's admins only
+  app.use('/api/organization', requireOrganizationAdmin, new OrganizationRoutes(dataProvider).router);
   app.use('/api', new ApiRoutes(dataProvider).router);
 
   // Last-resort error handler: anything that reaches here escaped a route's own try/catch (or

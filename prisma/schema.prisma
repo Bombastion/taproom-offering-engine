@@ -162,7 +162,10 @@ model Organization {
   createdAt DateTime @default(now())
   approvedAt DateTime?
   approvedById String?
+  // sha256 of the code in the organization's join link; null while there's no link
+  joinCodeHash String? @unique
   users User[]
+  invitations Invitation[]
   breweries Brewery[]
   containers ItemContainer[]
   saleContainers SaleContainer[]
@@ -191,6 +194,22 @@ model User {
   approvedAt DateTime?
   approvedById String?
   sessions Session[]
+
+  @@index([organizationId])
+}
+
+// An admin's invitation for one person to join their organization with a given role
+model Invitation {
+  // sha256 of the token in the invite link
+  id  String  @id
+  organizationId String
+  email String
+  role UserRole
+  invitedById String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  acceptedAt DateTime?
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
 }

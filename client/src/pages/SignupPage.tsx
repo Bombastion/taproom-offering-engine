@@ -112,6 +112,9 @@ export function SignupPage() {
                 {busy ? 'Sending…' : 'Request account'}
               </button>
             </form>
+            <p className="muted-sm login-alt">
+              Joining an organization that's already here? Ask its admin for an invite link instead.
+            </p>
             <p className="muted login-alt">
               Already have an account? <Link to="/login">Sign in</Link>
             </p>

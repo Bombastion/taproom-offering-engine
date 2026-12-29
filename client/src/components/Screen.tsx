@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { errorMessage } from '../api';
 import { useSignOut } from '../useSignOut';
 import { useIsOperator, usePendingCount } from '../useOrganizations';
+import { useIsAdmin, useJoinRequestCount } from '../useMembers';
 import { useCanEdit } from '../auth';
 import { useToast } from './Toast';
 import { BackIcon, BreweryIcon, ChevronRight, GlassIcon, HomeIcon, ListIcon, MoreIcon, MugIcon, PourIcon } from './Icons';
@@ -128,6 +129,9 @@ function MoreMenu() {
   const signOut = useSignOut();
   const isOperator = useIsOperator();
   const pending = usePendingCount();
+  const isAdmin = useIsAdmin();
+  const joining = useJoinRequestCount();
+  const waiting = pending + joining;
 
   useEffect(() => {
     if (!open) return;
@@ -150,19 +154,25 @@ function MoreMenu() {
       <button
         type="button"
         className="icon-btn"
-        aria-label={pending > 0 ? `More options (${pending} waiting for approval)` : 'More options'}
+        aria-label={waiting > 0 ? `More options (${waiting} waiting for approval)` : 'More options'}
         aria-expanded={open}
         aria-haspopup="true"
         onClick={() => setOpen((o) => !o)}
       >
         <MoreIcon />
-        {pending > 0 && <span className="more-dot" aria-hidden="true" />}
+        {waiting > 0 && <span className="more-dot" aria-hidden="true" />}
       </button>
       {open && (
         <div className="more-menu">
           <Link to="/account" className="more-item" onClick={() => setOpen(false)}>
             Account
           </Link>
+          {isAdmin && (
+            <Link to="/members" className="more-item" onClick={() => setOpen(false)}>
+              Members
+              {joining > 0 && <span className="count-pill">{joining} waiting</span>}
+            </Link>
+          )}
           {isOperator && (
             <Link to="/organizations" className="more-item" onClick={() => setOpen(false)}>
               Organizations

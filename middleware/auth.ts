@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { DataProvider } from '../storage/providers';
-import { PublicUser, toPublicUser } from '../models/users';
+import { hasRole, PublicUser, toPublicUser } from '../models/users';
 import { readCookie, SESSION_COOKIE, sessionIdForToken } from '../auth/sessions';
 
 declare global {
@@ -22,9 +22,13 @@ export function isApiPath(req: Request): boolean {
   return req.path === '/api' || req.path.startsWith('/api/');
 }
 
-// The only /api routes that work without a session: signing in, requesting an account, the
-// settings the sign-in screen needs, and signing out (which should still clear the cookie even if the session has already expired).
-const PUBLIC_AUTH_PATHS = new Set(['/api/auth/login', '/api/auth/logout', '/api/auth/signup', '/api/auth/config']);
+// The only /api routes that work without a session: signing in, requesting an account, using an
+// invite or join link, the settings the sign-in screen needs, and signing out (which should still
+// clear the cookie even if the session has already expired).
+const PUBLIC_AUTH_PATHS = new Set([
+  '/api/auth/login', '/api/auth/logout', '/api/auth/signup', '/api/auth/config',
+  '/api/auth/invite', '/api/auth/invite/accept', '/api/auth/join', '/api/auth/join/request',
+]);
 
 export function requiresAuth(req: Request): boolean {
   if (PUBLIC_AUTH_PATHS.has(req.path)) {
@@ -82,6 +86,20 @@ export function requireOperator(req: Request, res: Response, next: NextFunction)
   }
   if (!req.user.isOperator) {
     res.status(403).send('Only operators can do that.');
+    return;
+  }
+  next();
+}
+
+// For the routes that manage an organization's members: only its admins. Like every check here, it
+// goes by the account as it is now.
+export function requireOrganizationAdmin(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).send('Authentication required.');
+    return;
+  }
+  if (!hasRole(req.user.role, 'ADMIN')) {
+    res.status(403).send('Only admins can do that.');
     return;
   }
   next();

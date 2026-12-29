@@ -32,9 +32,11 @@ and either give a canned reply or compute one from the request. Anything unhandl
 request with a 599 and is listed in `unhandled`, so a test notices calls it didn't expect.
 */
 export function mockApi(handlers: Record<string, Handler>) {
+  // Admins' screens ask for their organization, to show who's waiting to join; by default nobody is
   // Operators' screens ask for the organization list to show the "waiting for approval" badge; most
   // tests aren't about that, so by default nobody is waiting
   handlers = {
+    'GET /api/organization': json({ id: 'o1', name: 'My taproom', hasJoinLink: false, members: [], invitations: [] }),
     'GET /api/operator/organizations': json({ organizations: [], counts: { PENDING: 0, ACTIVE: 0, DISABLED: 0 } }),
     // The sign-in screens ask whether to offer "Request an account"
     'GET /api/auth/config': json({ signupEnabled: true }),

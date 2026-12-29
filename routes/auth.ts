@@ -17,15 +17,32 @@ import { normalizeEmail, toPublicUser } from '../models/users';
 import { MAX_ORGANIZATION_NAME_LENGTH } from '../models/organizations';
 
 /*
-Signing in and out, requesting an account and changing your password, mounted at /api/auth.
-Login, logout and signup work without a session (see middleware/auth.ts); everything else here
-needs one.
+Signing in and out, requesting an account, using an invite or join link and changing your password,
+mounted at /api/auth. All but the last, and /me, work without a session (see middleware/auth.ts).
+
+The secrets from those links are only ever sent in request bodies, so they don't end up in server
+logs. They're stored as hashes.
 */
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const BAD_INVITE = "That invite link isn't valid any more. Ask for a new one.";
+const BAD_JOIN_LINK = "That join link isn't valid any more. Ask for a new one.";
 
 function invalid(message: string): DataProviderError {
   return new DataProviderError(message, 422);
+}
+
+// The password and optional name for a new account, from a request body
+function newPersonFrom(body: any): { password: string; displayName: string | null } {
+  const password = typeof body?.password === 'string' ? body.password : '';
+  const rawName = body?.displayName;
+  if (rawName !== undefined && rawName !== null && typeof rawName !== 'string') throw invalid('displayName must be text');
+  const displayName = typeof rawName === 'string' ? rawName.trim() : '';
+  if (password.length < MIN_PASSWORD_LENGTH) throw invalid(`Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`);
+  if (password.length > MAX_PASSWORD_LENGTH) throw invalid('That password is too long.');
+  if (displayName.length > 100) throw invalid('Use a name of at most 100 characters.');
+  return { password, displayName: displayName || null };
 }
 export class AuthRoutes extends Routes {
   registerRoutes(): void {
@@ -124,6 +141,71 @@ export class AuthRoutes extends Routes {
         }
       } catch (e) {
         // Two requests for the same new email at once: the loser looks just like a repeat
+        if (!(e instanceof DataProviderError && e.statusCode === 409)) throw e;
+      }
+      res.status(202).json({ status: 'pending' });
+    }));
+
+    // The invitation a token belongs to, if it can still be used: not accepted or expired, to an
+    // active organization, from someone who is still one of its admins
+    const openInvitation = async (token: unknown) => {
+      const invitation = typeof token === 'string' && token ? await this.dataProvider.getInvitation(sessionIdForToken(token)) : null;
+      if (invitation && !invitation.acceptedAt && invitation.expiresAt.getTime() > Date.now()) {
+        const organization = await this.dataProvider.getOrganization(invitation.organizationId);
+        const inviter = await this.dataProvider.getMember(invitation.organizationId, invitation.invitedById);
+        if (organization?.status === 'ACTIVE' && inviter?.status === 'ACTIVE' && inviter.role === 'ADMIN') {
+          return { invitation, organization };
+        }
+      }
+      throw new DataProviderError(BAD_INVITE, 404);
+    };
+
+    // Body: { token }. What the invite screen shows before the person accepts.
+    this.router.post('/invite', handle(async (req, res) => {
+      const { invitation, organization } = await openInvitation(req.body?.token);
+      res.json({ organizationName: organization.name, email: invitation.email, role: invitation.role });
+    }));
+
+    // Body: { token, password, displayName? }. Makes the account, already approved, and signs it in.
+    this.router.post('/invite/accept', handle(async (req, res) => {
+      const { invitation, organization } = await openInvitation(req.body?.token);
+      const { password, displayName } = newPersonFrom(req.body);
+      const user = await this.dataProvider.acceptInvitation(invitation.id, { displayName, passwordHash: await hashPassword(password) });
+      const { token, id } = newSessionToken();
+      const now = new Date();
+      await this.dataProvider.createSession({ id, userId: user.id, createdAt: now, expiresAt: new Date(now.getTime() + SESSION_TTL_MS) });
+      setSessionCookie(req, res, token, false);
+      res.status(201).json({ user: toPublicUser(user, organization) });
+    }));
+
+    const joinableOrganization = async (code: unknown) => {
+      const organization = typeof code === 'string' && code
+        ? await this.dataProvider.getOrganizationByJoinCodeHash(sessionIdForToken(code))
+        : null;
+      if (organization?.status !== 'ACTIVE') throw new DataProviderError(BAD_JOIN_LINK, 404);
+      return organization;
+    };
+
+    // Body: { code }. What the join screen shows.
+    this.router.post('/join', handle(async (req, res) => {
+      const organization = await joinableOrganization(req.body?.code);
+      res.json({ organizationName: organization.name });
+    }));
+
+    // Body: { code, email, password, displayName? }. Makes a PENDING reader for one of the
+    // organization's admins to approve. Like signup, it answers the same whether or not the email
+    // already has an account.
+    this.router.post('/join/request', handle(async (req, res) => {
+      const organization = await joinableOrganization(req.body?.code);
+      const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+      if (!EMAIL_PATTERN.test(email) || email.length > 320) throw invalid('Enter a valid email address.');
+      const { password, displayName } = newPersonFrom(req.body);
+      const passwordHash = await hashPassword(password);
+      try {
+        if (!(await this.dataProvider.getUserByEmail(email))) {
+          await this.dataProvider.createUser({ email, displayName, passwordHash, organizationId: organization.id, role: 'READER', status: 'PENDING' });
+        }
+      } catch (e) {
         if (!(e instanceof DataProviderError && e.statusCode === 409)) throw e;
       }
       res.status(202).json({ status: 'pending' });

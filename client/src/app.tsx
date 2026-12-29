@@ -7,6 +7,9 @@ import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
 import { AccountPage } from './pages/AccountPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
+import { MembersPage } from './pages/MembersPage';
+import { InvitePage } from './pages/InvitePage';
+import { JoinPage } from './pages/JoinPage';
 import { Loading, LoadError } from './components/QueryState';
 import { HomePage } from './pages/HomePage';
 import { MenuPage } from './pages/MenuPage';
@@ -65,13 +68,23 @@ export function RequireWriter() {
   return <Outlet />;
 }
 
+// Managing who's in your organization
+export function RequireAdmin() {
+  const session = useSession();
+  if (session.status === 'signedIn' && session.user.role !== 'ADMIN') return <NotFoundPage />;
+  return <Outlet />;
+}
+
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/signup', element: <SignupPage /> },
+  { path: '/invite', element: <InvitePage /> },
+  { path: '/join', element: <JoinPage /> },
   {
     element: <RequireSignIn />,
     children: [
       { path: '/account', element: <AccountPage /> },
+      { element: <RequireAdmin />, children: [{ path: '/members', element: <MembersPage /> }] },
       { element: <RequireOperator />, children: [{ path: '/organizations', element: <OrganizationsPage /> }] },
       { path: '/', element: <HomePage /> },
       { path: '/menus/:menuId', element: <MenuPage /> },
