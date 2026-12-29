@@ -167,6 +167,12 @@ export type OperatorOrganization = {
 };
 export type OrganizationList = { organizations: OperatorOrganization[]; counts: Record<OrganizationStatus, number> };
 
+// Your own organization, as its admins see it (routes/organization.ts on the server)
+export type Role = SessionUser['role'];
+export type Member = OrganizationMember & { isOperator: boolean; createdAt: string };
+export type Invitation = { id: string; email: string; role: Role; createdAt: string; expiresAt: string };
+export type OwnOrganization = { id: string; name: string; hasJoinLink: boolean; members: Member[]; invitations: Invitation[] };
+
 // ---- Requests ----
 
 export class ApiError extends Error {
@@ -268,6 +274,28 @@ export const api = {
     request<{ status: 'pending' }>('POST', '/auth/signup', { email, password, displayName, organizationName }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<void>('POST', '/auth/password', { currentPassword, newPassword }),
+
+  // Using an invite or join link. The token and code are only ever sent in a request's body.
+  invite: (token: string) => request<{ organizationName: string; email: string; role: Role }>('POST', '/auth/invite', { token }),
+  acceptInvite: (token: string, password: string, displayName: string | null) =>
+    request<{ user: SessionUser }>('POST', '/auth/invite/accept', { token, password, displayName }),
+  joinLink: (code: string) => request<{ organizationName: string }>('POST', '/auth/join', { code }),
+  requestToJoin: (code: string, email: string, password: string, displayName: string | null) =>
+    request<{ status: 'pending' }>('POST', '/auth/join/request', { code, email, password, displayName }),
+
+  // Your organization's admins only
+  organization: () => request<OwnOrganization>('GET', '/organization'),
+  renameOrganization: (name: string) => request<{ id: string; name: string }>('PATCH', '/organization', { name }),
+  approveMember: (userId: string, role: Role) => request<Member>('POST', `/organization/members/${encodeURIComponent(userId)}/approve`, { role }),
+  rejectMember: (userId: string) => request<Member>('POST', `/organization/members/${encodeURIComponent(userId)}/reject`),
+  disableMember: (userId: string) => request<Member>('POST', `/organization/members/${encodeURIComponent(userId)}/disable`),
+  enableMember: (userId: string) => request<Member>('POST', `/organization/members/${encodeURIComponent(userId)}/enable`),
+  setMemberRole: (userId: string, role: Role) => request<Member>('PATCH', `/organization/members/${encodeURIComponent(userId)}/role`, { role }),
+  createInvitation: (email: string, role: Role) =>
+    request<{ invitation: Invitation; token: string }>('POST', '/organization/invitations', { email, role }),
+  revokeInvitation: (id: string) => request<void>('DELETE', `/organization/invitations/${encodeURIComponent(id)}`),
+  createJoinLink: () => request<{ code: string }>('POST', '/organization/join-link'),
+  removeJoinLink: () => request<void>('DELETE', '/organization/join-link'),
 
   // Operators only
   organizations: () => request<OrganizationList>('GET', '/operator/organizations'),

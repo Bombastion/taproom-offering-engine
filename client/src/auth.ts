@@ -29,6 +29,8 @@ export function canEdit(role: SessionUser['role']): boolean {
   return role !== 'READER';
 }
 
+export const ROLE_NAMES: Record<SessionUser['role'], string> = { READER: 'Reader', WRITER: 'Writer', ADMIN: 'Admin' };
+
 export type SessionState =
   // The server hasn't been asked yet whether the browser's cookie is still good
   | { status: 'loading' }

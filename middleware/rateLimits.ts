@@ -39,6 +39,26 @@ export const signupLimiter = rateLimit({
   message: 'Too many account requests from this address. Please try again later.',
 });
 
+// Opening an invite or join link, and accepting an invite. The secrets in the links are far too long
+// to guess; this only keeps the endpoints from being hammered.
+export const linkLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many tries from this address. Please wait a while and try again.',
+});
+
+// Asking to join through a join link. Looser than signupLimiter, since a whole staff may do it from
+// the taproom's Wi-Fi at once, and it takes a link only an admin can hand out.
+export const joinLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many requests to join from this address. Please try again later.',
+});
+
 // Changing a password asks for the current one, so someone on a stolen session could otherwise
 // guess at it. Wrong current passwords (403) are capped per IP; successful changes don't count.
 export const passwordLimiter = rateLimit({

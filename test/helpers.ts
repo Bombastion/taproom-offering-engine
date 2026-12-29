@@ -100,7 +100,7 @@ export function appWith(mountPath: string, router: express.Router, user?: User |
   app.use(express.json({ limit: '5mb' }));
   if (user) {
     const signedIn: PublicUser = 'organization' in user ? user : toPublicUser(user, {
-      id: user.organizationId, name: 'Test taproom', status: 'ACTIVE', createdAt: new Date(), approvedAt: null, approvedById: null,
+      id: user.organizationId, name: 'Test taproom', status: 'ACTIVE', createdAt: new Date(), approvedAt: null, approvedById: null, joinCodeHash: null,
     });
     app.use((req, _res, next) => {
       req.user = signedIn;

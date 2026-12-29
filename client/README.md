@@ -53,6 +53,9 @@ test:watch` re-runs them as you edit. See `TESTING.md` at the repo root for runn
 - Accounts: `/signup` (request an account for a new organization), `/account` (change password, sign
   out) and `/organizations` (operators only: approve, reject, disable, enable). Everyone else gets
   "not found" for `/organizations`.
+- Organizations: `/members` (admins only: members, invites, the join link; `src/useMembers.ts`), and
+  the signed-out `/invite` and `/join` screens those links open. The token or code is after the `#`,
+  so it isn't sent with the page request.
 - Readers get the menu list and a read-only menu screen with the download links. The editing screens
   are behind `RequireWriter` (`src/app.tsx`) and are "not found" for them. A 403 from the server makes
   the app ask who is signed in again, in case the role changed.

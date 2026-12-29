@@ -3,7 +3,7 @@ import { ItemContainer, SaleContainer } from '../models/containers';
 import { Item } from "../models/items";
 import { Brewery } from '../models/breweries';
 import { Menu, MenuItem, SubMenu } from '../models/menus';
-import { NewOrganization, Organization, OrganizationUpdate } from '../models/organizations';
+import { Invitation, NewInvitation, NewOrganization, Organization, OrganizationUpdate } from '../models/organizations';
 import { NewUser, normalizeEmail, Session, User, UserUpdate } from '../models/users';
 import {v4 as uuidv4} from 'uuid';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
@@ -140,6 +140,24 @@ export abstract class DataProvider {
     // A new organization together with its first person, or neither of them. Refuses with a 409 if
     // the email is taken.
     abstract createOrganizationWithUser(organization: NewOrganization, user: Omit<NewUser, 'organizationId'>): Promise<User>;
+
+    // ---- Members and invitations ----
+
+    abstract getOrganizationByJoinCodeHash(joinCodeHash: string): Promise<Organization | null>;
+    // The people in an organization, oldest first
+    abstract getMembers(organizationId: string): Promise<Array<User>>;
+    // A person only if they're in that organization; anyone else's ID is "not found"
+    abstract getMember(organizationId: string, userId: string): Promise<User | null>;
+    // Replaces any invitation the organization has waiting for the same email
+    abstract createInvitation(invitation: NewInvitation): Promise<Invitation>;
+    abstract getInvitation(id: string): Promise<Invitation | null>;
+    // The organization's invitations that haven't been accepted, oldest first
+    abstract getInvitations(organizationId: string): Promise<Array<Invitation>>;
+    // Returns true if the organization had an unaccepted invitation with that ID
+    abstract deleteInvitation(organizationId: string, id: string): Promise<boolean>;
+    // Uses up an invitation and makes its ACTIVE account, or does neither. Refuses with a 410 if the
+    // invitation was used or has expired, and a 409 if the email is taken.
+    abstract acceptInvitation(id: string, person: Pick<NewUser, 'displayName' | 'passwordHash'>): Promise<User>;
 
     // ---- Users and sessions ----
 
@@ -785,6 +803,74 @@ export class PrismaDataProvider extends DataProvider {
         }
     }
 
+    async getOrganizationByJoinCodeHash(joinCodeHash: string): Promise<Organization | null> {
+        return await this.prismaClient.organization.findUnique({ where: { joinCodeHash: joinCodeHash } });
+    }
+
+    async getMembers(organizationId: string): Promise<Array<User>> {
+        return await this.prismaClient.user.findMany({ where: { organizationId: organizationId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    }
+
+    async getMember(organizationId: string, userId: string): Promise<User | null> {
+        return await this.prismaClient.user.findFirst({ where: { id: userId, organizationId: organizationId } });
+    }
+
+    async createInvitation(invitation: NewInvitation): Promise<Invitation> {
+        const email = normalizeEmail(invitation.email);
+        const [, created] = await this.prismaClient.$transaction([
+            this.prismaClient.invitation.deleteMany({ where: { organizationId: invitation.organizationId, email: email, acceptedAt: null } }),
+            this.prismaClient.invitation.create({ data: { ...invitation, email: email } }),
+        ]);
+        return created;
+    }
+
+    async getInvitation(id: string): Promise<Invitation | null> {
+        return await this.prismaClient.invitation.findUnique({ where: { id: id } });
+    }
+
+    async getInvitations(organizationId: string): Promise<Array<Invitation>> {
+        return await this.prismaClient.invitation.findMany({ where: { organizationId: organizationId, acceptedAt: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    }
+
+    async deleteInvitation(organizationId: string, id: string): Promise<boolean> {
+        const { count } = await this.prismaClient.invitation.deleteMany({ where: { id: id, organizationId: organizationId, acceptedAt: null } });
+        return count > 0;
+    }
+
+    async acceptInvitation(id: string, person: Pick<NewUser, 'displayName' | 'passwordHash'>): Promise<User> {
+        try {
+            return await this.prismaClient.$transaction(async (tx) => {
+                const now = new Date();
+                // Claiming it first means two people using the link at once can't both get in
+                const { count } = await tx.invitation.updateMany({
+                    where: { id: id, acceptedAt: null, expiresAt: { gt: now } },
+                    data: { acceptedAt: now },
+                });
+                if (count === 0) {
+                    throw new DataProviderError('That invitation has already been used or has expired', 410);
+                }
+                const invitation = (await tx.invitation.findUnique({ where: { id: id } }))!;
+                return await tx.user.create({
+                    data: {
+                        email: invitation.email,
+                        displayName: person.displayName ?? null,
+                        passwordHash: person.passwordHash ?? null,
+                        organizationId: invitation.organizationId,
+                        role: invitation.role,
+                        status: 'ACTIVE',
+                        approvedAt: now,
+                        approvedById: invitation.invitedById,
+                    },
+                });
+            });
+        } catch (e: any) {
+            if (e?.code === 'P2002') {
+                throw new DataProviderError('An account with that email already exists', 409);
+            }
+            throw e;
+        }
+    }
+
     async getUser(id: string): Promise<User | null> {
         return await this.prismaClient.user.findUnique({ where: { id: id } });
     }
@@ -858,6 +944,7 @@ export class LocalDataProvider extends DataProvider {
     MENUS_KEY = "menus";
     SUBMENUS_KEY = "submenus";
     ORGANIZATIONS_KEY = "organizations";
+    INVITATIONS_KEY = "invitations";
     USERS_KEY = "users";
     SESSIONS_KEY = "sessions";
     MENU_DESIGNS_KEY = "menuDesigns";
@@ -890,6 +977,7 @@ export class LocalDataProvider extends DataProvider {
         this._cache.set(this.MENUS_KEY, new Map);
         this._cache.set(this.SUBMENUS_KEY, new Map);
         this._cache.set(this.ORGANIZATIONS_KEY, new Map);
+        this._cache.set(this.INVITATIONS_KEY, new Map);
         this._cache.set(this.USERS_KEY, new Map);
         this._cache.set(this.SESSIONS_KEY, new Map);
         this._cache.set(this.MENU_DESIGNS_KEY, new Map);
@@ -1412,6 +1500,7 @@ export class LocalDataProvider extends DataProvider {
             createdAt: new Date(),
             approvedAt: null,
             approvedById: null,
+            joinCodeHash: null,
         };
         this._cache.get(this.ORGANIZATIONS_KEY)!.set(created.id, created);
         return { ...created };
@@ -1444,6 +1533,72 @@ export class LocalDataProvider extends DataProvider {
         }
         const { id } = await this.createOrganization(organization);
         return this.createUser({ ...user, organizationId: id });
+    }
+
+    async getOrganizationByJoinCodeHash(joinCodeHash: string): Promise<Organization | null> {
+        return (await this.getOrganizations()).find((organization) => organization.joinCodeHash === joinCodeHash) ?? null;
+    }
+
+    async getMembers(organizationId: string): Promise<Array<User>> {
+        return (await this.getUsers()).filter((user) => user.organizationId === organizationId);
+    }
+
+    async getMember(organizationId: string, userId: string): Promise<User | null> {
+        const user = await this.getUser(userId);
+        return user?.organizationId === organizationId ? user : null;
+    }
+
+    async createInvitation(invitation: NewInvitation): Promise<Invitation> {
+        const invitations = this._cache.get(this.INVITATIONS_KEY)!;
+        const email = normalizeEmail(invitation.email);
+        for (const waiting of await this.getInvitations(invitation.organizationId)) {
+            if (waiting.email === email) invitations.delete(waiting.id);
+        }
+        const created: Invitation = { ...invitation, email: email, createdAt: new Date(), acceptedAt: null };
+        invitations.set(created.id, created);
+        return { ...created };
+    }
+
+    async getInvitation(id: string): Promise<Invitation | null> {
+        const invitation: Invitation | undefined = this._cache.get(this.INVITATIONS_KEY)!.get(id);
+        return invitation ? { ...invitation } : null;
+    }
+
+    async getInvitations(organizationId: string): Promise<Array<Invitation>> {
+        const all: Invitation[] = [...(this._cache.get(this.INVITATIONS_KEY)!.values() as IterableIterator<Invitation>)];
+        return all
+            .filter((invitation) => invitation.organizationId === organizationId && !invitation.acceptedAt)
+            .map((invitation) => ({ ...invitation }));
+    }
+
+    async deleteInvitation(organizationId: string, id: string): Promise<boolean> {
+        const invitation = await this.getInvitation(id);
+        if (!invitation || invitation.organizationId !== organizationId || invitation.acceptedAt) return false;
+        return this._cache.get(this.INVITATIONS_KEY)!.delete(id);
+    }
+
+    async acceptInvitation(id: string, person: Pick<NewUser, 'displayName' | 'passwordHash'>): Promise<User> {
+        const invitation: Invitation | undefined = this._cache.get(this.INVITATIONS_KEY)!.get(id);
+        if (!invitation || invitation.acceptedAt || invitation.expiresAt.getTime() <= Date.now()) {
+            throw new DataProviderError('That invitation has already been used or has expired', 410);
+        }
+        const invitations = this._cache.get(this.INVITATIONS_KEY)!;
+        // Claimed before anything is awaited, so two people using the link at once can't both get in
+        invitations.set(id, { ...invitation, acceptedAt: new Date() });
+        try {
+            const user = await this.createUser({
+                email: invitation.email,
+                displayName: person.displayName,
+                passwordHash: person.passwordHash,
+                organizationId: invitation.organizationId,
+                role: invitation.role,
+                status: 'ACTIVE',
+            });
+            return await this.updateUser(user.id, { approvedAt: new Date(), approvedById: invitation.invitedById });
+        } catch (e) {
+            invitations.set(id, invitation);
+            throw e;
+        }
     }
 
     async getUser(id: string): Promise<User | null> {
