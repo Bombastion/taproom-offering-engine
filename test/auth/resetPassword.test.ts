@@ -29,7 +29,7 @@ describe('resetPassword', () => {
 
   it('signs the account out everywhere and leaves other accounts alone', async () => {
     const owner = await addUser(provider, { email: 'owner@example.com' });
-    const other = await addUser(provider, { email: 'other@example.com', role: 'USER' });
+    const other = await addUser(provider, { email: 'other@example.com', role: 'READER' });
     const mine = await sessionCookieFor(provider, owner);
     const theirs = await sessionCookieFor(provider, other);
     await resetPassword(provider, 'owner@example.com', 'a-brand-new-password');
@@ -40,14 +40,14 @@ describe('resetPassword', () => {
   });
 
   it('changes nothing else: a pending or disabled account stays that way, and roles are kept', async () => {
-    const pending = await addUser(provider, { email: 'p@example.com', role: 'USER', status: 'PENDING' });
-    const disabled = await addUser(provider, { email: 'd@example.com', role: 'USER', status: 'DISABLED' });
+    const pending = await addUser(provider, { email: 'p@example.com', role: 'READER', status: 'PENDING' });
+    const disabled = await addUser(provider, { email: 'd@example.com', role: 'READER', status: 'DISABLED' });
     const admin = await addUser(provider, { email: 'a@example.com' });
     for (const user of [pending, disabled, admin]) {
       await resetPassword(provider, user.email, 'a-brand-new-password');
     }
-    expect(await provider.getUser(pending.id)).toMatchObject({ role: 'USER', status: 'PENDING' });
-    expect(await provider.getUser(disabled.id)).toMatchObject({ role: 'USER', status: 'DISABLED' });
+    expect(await provider.getUser(pending.id)).toMatchObject({ role: 'READER', status: 'PENDING' });
+    expect(await provider.getUser(disabled.id)).toMatchObject({ role: 'READER', status: 'DISABLED' });
     expect(await provider.getUser(admin.id)).toMatchObject({ role: 'ADMIN', status: 'ACTIVE' });
   });
 
@@ -57,9 +57,9 @@ describe('resetPassword', () => {
     expect(await verifyPassword('a-brand-new-password', (await provider.getUser(user.id))!.passwordHash)).toBe(true);
   });
 
-  it('names the admin accounts when the email is not found', async () => {
-    await addUser(provider, { email: 'boss@example.com' });
-    await addUser(provider, { email: 'regular@example.com', role: 'USER' });
+  it('names the operator accounts when the email is not found', async () => {
+    await addUser(provider, { email: 'boss@example.com', isOperator: true });
+    await addUser(provider, { email: 'regular@example.com', role: 'READER' });
     const error = await resetPassword(provider, 'bos@example.com', 'a-brand-new-password').catch((e) => e);
     expect(error).toBeInstanceOf(ResetPasswordError);
     expect(error.message).toContain('bos@example.com');

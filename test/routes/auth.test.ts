@@ -26,6 +26,15 @@ function buildApp(trustProxy = false): Express {
 
 const PASSWORD = 'pw-for-tests';
 
+const SIGNED_IN = {
+  id: expect.any(String),
+  email: 'admin@example.com',
+  displayName: 'Admin',
+  role: 'ADMIN',
+  isOperator: false,
+  organization: { id: expect.any(String), name: "admin@example.com's taproom" },
+};
+
 beforeEach(async () => {
   provider = memoryProvider();
   await addUser(provider, { email: 'admin@example.com', displayName: 'Admin', password: PASSWORD });
@@ -47,7 +56,7 @@ describe('POST /api/auth/login', () => {
   it('signs in and returns the user, without secrets', async () => {
     const res = await request(app).post('/api/auth/login').send({ email: 'admin@example.com', password: PASSWORD });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ user: { id: expect.any(String), email: 'admin@example.com', displayName: 'Admin', role: 'ADMIN' } });
+    expect(res.body).toEqual({ user: SIGNED_IN });
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|scrypt/);
   });
 
@@ -125,7 +134,7 @@ describe('POST /api/auth/login', () => {
   });
 
   it('tells a pending user their account is waiting, once the password is right', async () => {
-    await addUser(provider, { email: 'new@example.com', status: 'PENDING', role: 'USER', password: 'newpass' });
+    await addUser(provider, { email: 'new@example.com', status: 'PENDING', password: 'newpass' });
     const res = await request(app).post('/api/auth/login').send({ email: 'new@example.com', password: 'newpass' });
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ code: 'pending', message: expect.stringMatching(/waiting/) });
@@ -133,15 +142,24 @@ describe('POST /api/auth/login', () => {
   });
 
   it('tells a disabled user their account is disabled, once the password is right', async () => {
-    await addUser(provider, { email: 'gone@example.com', status: 'DISABLED', role: 'USER', password: 'gonepass' });
+    await addUser(provider, { email: 'gone@example.com', status: 'DISABLED', password: 'gonepass' });
     const res = await request(app).post('/api/auth/login').send({ email: 'gone@example.com', password: 'gonepass' });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('disabled');
     expect(res.headers['set-cookie']).toBeUndefined();
   });
 
+  it.each([['PENDING', 'pending'], ['DISABLED', 'disabled']] as const)('refuses an active user of a %s organization', async (status, code) => {
+    const user = (await provider.getUserByEmail('admin@example.com'))!;
+    await provider.updateOrganization(user.organizationId, { status });
+    const res = await request(app).post('/api/auth/login').send({ email: 'admin@example.com', password: PASSWORD });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe(code);
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
   it("doesn't reveal pending or disabled status for a wrong password", async () => {
-    await addUser(provider, { email: 'new@example.com', status: 'PENDING', role: 'USER', password: 'newpass' });
+    await addUser(provider, { email: 'new@example.com', status: 'PENDING', password: 'newpass' });
     const res = await request(app).post('/api/auth/login').send({ email: 'new@example.com', password: 'wrong' });
     expect(res.status).toBe(401);
     expect(res.text).toBe('Incorrect email or password.');
@@ -192,7 +210,7 @@ describe('GET /api/auth/me', () => {
   it('answers with the signed-in user', async () => {
     const cookie = await sessionCookieFor(provider, (await provider.getUserByEmail('admin@example.com'))!);
     const res = await request(app).get('/api/auth/me').set('Cookie', cookie);
-    expect(res.body).toEqual({ user: { id: expect.any(String), email: 'admin@example.com', displayName: 'Admin', role: 'ADMIN' } });
+    expect(res.body).toEqual({ user: SIGNED_IN });
   });
 });
 
@@ -229,14 +247,16 @@ describe('POST /api/auth/logout', () => {
 
 describe('POST /api/auth/signup', () => {
   const signup = (body: object) => request(app).post('/api/auth/signup').send(body);
-  const good = { email: 'New.Person@Example.com', password: 'a-long-enough-password', displayName: '  Newt  ' };
+  const good = { email: 'New.Person@Example.com', password: 'a-long-enough-password', displayName: '  Newt  ', organizationName: '  Newt Brewing ' };
 
-  it('makes a pending regular account, with the email lowercased and the password hashed', async () => {
+  it('makes a pending organization with its admin, with the email lowercased and the password hashed', async () => {
     const res = await signup(good);
     expect(res.status).toBe(202);
     expect(res.body).toEqual({ status: 'pending' });
     const user = await provider.getUserByEmail('new.person@example.com');
-    expect(user).toMatchObject({ role: 'USER', status: 'PENDING', displayName: 'Newt', approvedAt: null });
+    expect(user).toMatchObject({ role: 'ADMIN', isOperator: false, status: 'PENDING', displayName: 'Newt', approvedAt: null });
+    expect(await provider.getOrganization(user!.organizationId)).toMatchObject({ name: 'Newt Brewing', status: 'PENDING', approvedAt: null });
+    expect(await provider.getOrganizations()).toHaveLength(2);
     expect(user!.passwordHash).toMatch(/^scrypt\$/);
     expect(user!.passwordHash).not.toContain(good.password);
   });
@@ -248,24 +268,25 @@ describe('POST /api/auth/signup', () => {
   });
 
   it('leaves the name empty when none is given', async () => {
-    await signup({ email: 'a@example.com', password: 'a-long-enough-password' });
+    await signup({ email: 'a@example.com', password: 'a-long-enough-password', organizationName: 'A' });
     expect((await provider.getUserByEmail('a@example.com'))!.displayName).toBeNull();
   });
 
   it('answers the same for an email that already has an account, and changes nothing', async () => {
     const before = await provider.getUserByEmail('admin@example.com');
-    const res = await signup({ email: 'ADMIN@example.com', password: 'something-else-entirely' });
+    const res = await signup({ email: 'ADMIN@example.com', password: 'something-else-entirely', organizationName: 'Takeover' });
     expect(res.status).toBe(202);
     expect(res.body).toEqual({ status: 'pending' });
     expect(await provider.getUserByEmail('admin@example.com')).toEqual(before);
     expect(await provider.countUsers()).toBe(1);
+    expect(await provider.getOrganizations()).toHaveLength(1);
   });
 
   it('treats a request that loses a race for the same email like a repeat', async () => {
-    const original = provider.createUser.bind(provider);
-    vi.spyOn(provider, 'createUser').mockImplementationOnce(async (user) => {
-      await original(user);
-      return original(user);
+    const original = provider.createOrganizationWithUser.bind(provider);
+    vi.spyOn(provider, 'createOrganizationWithUser').mockImplementationOnce(async (organization, user) => {
+      await original(organization, user);
+      return original(organization, user);
     });
     expect((await signup(good)).status).toBe(202);
   });
@@ -279,16 +300,22 @@ describe('POST /api/auth/signup', () => {
     ['a name that is not text', { email: 'a@example.com', password: 'a-long-enough-password', displayName: 5 }, /text/],
     ['a very long name', { email: 'a@example.com', password: 'a-long-enough-password', displayName: 'x'.repeat(101) }, /100/],
     ['an enormous password', { email: 'a@example.com', password: 'x'.repeat(2000) }, /too long/],
+    ['no organization name', { email: 'a@example.com', password: 'a-long-enough-password', organizationName: undefined }, /name of your organization/],
+    ['a blank organization name', { email: 'a@example.com', password: 'a-long-enough-password', organizationName: '   ' }, /name of your organization/],
+    ['a very long organization name', { email: 'a@example.com', password: 'a-long-enough-password', organizationName: 'x'.repeat(101) }, /100/],
   ])('refuses %s', async (_what, body, message) => {
-    const res = await signup(body);
+    const res = await signup({ organizationName: 'Brewing', ...body });
     expect(res.status).toBe(422);
     expect(res.text).toMatch(message);
     expect(await provider.countUsers()).toBe(1);
   });
 
-  it('never makes an admin or an active account, whatever the request says', async () => {
-    await signup({ ...good, role: 'ADMIN', status: 'ACTIVE', approvedAt: new Date().toISOString() });
-    expect(await provider.getUserByEmail('new.person@example.com')).toMatchObject({ role: 'USER', status: 'PENDING', approvedAt: null });
+  it('never makes an operator or anything active, whatever the request says', async () => {
+    const mine = (await provider.getUserByEmail('admin@example.com'))!.organizationId;
+    await signup({ ...good, isOperator: true, organizationId: mine, status: 'ACTIVE', approvedAt: new Date().toISOString() });
+    const user = (await provider.getUserByEmail('new.person@example.com'))!;
+    expect(user).toMatchObject({ isOperator: false, status: 'PENDING', approvedAt: null });
+    expect(user.organizationId).not.toBe(mine);
   });
 
   it('leaves the new person unable to sign in until approved', async () => {
@@ -327,7 +354,7 @@ describe('turning signup off (TOE_SIGNUP_ENABLED=false)', () => {
 
   it('does not stop an admin approving a request made earlier', async () => {
     vi.stubEnv('TOE_SIGNUP_ENABLED', 'false');
-    const waiting = await provider.createUser({ email: 'early@example.com', role: 'USER', status: 'PENDING' });
+    const waiting = await addUser(provider, { email: 'early@example.com', status: 'PENDING' });
     await provider.updateUser(waiting.id, { status: 'ACTIVE' });
     expect((await provider.getUser(waiting.id))!.status).toBe('ACTIVE');
   });
@@ -358,7 +385,7 @@ describe('POST /api/auth/password', () => {
   });
 
   it('leaves other people\'s sessions alone', async () => {
-    const someone = await addUser(provider, { email: 'other@example.com', role: 'USER' });
+    const someone = await addUser(provider, { email: 'other@example.com' });
     const theirs = await sessionCookieFor(provider, someone);
     const mine = await signedIn();
     await request(app).post('/api/auth/password').set('Cookie', mine).send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });

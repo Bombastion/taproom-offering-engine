@@ -45,7 +45,7 @@ beforeEach(async () => {
   // Designs belong to a user, like the menu they are for
   const shared = memoryProvider();
   const owner = await addUser(shared);
-  provider = shared.forOwner(owner.id) as LocalDataProvider;
+  provider = shared.forOwner(owner.organizationId) as LocalDataProvider;
   data = await seed(provider);
   await provider.setMenuDesign(data.menu.id!, 'board', blueBoardDesign());
   app = express();
@@ -267,8 +267,8 @@ describe('?format=print', () => {
     // Designs belong to a user, like the menu they are for
     const owned = memoryProvider();
     const owner = await addUser(owned);
-    const mine = await seed(owned.forOwner(owner.id));
-    await owned.forOwner(owner.id).setMenuDesign(mine.menu.id!, 'print', { footer: { show: true, text: 'WiFi Name: Example Brewery / Password: @example_brew' } });
+    const mine = await seed(owned.forOwner(owner.organizationId));
+    await owned.forOwner(owner.organizationId).setMenuDesign(mine.menu.id!, 'print', { footer: { show: true, text: 'WiFi Name: Example Brewery / Password: @example_brew' } });
     const ownedApp = express();
     ownedApp.use('/menus', new MenusRoutes(owned).router);
     expect(await printText(mine.menu.id, ownedApp)).toContain('WiFi Name: Example Brewery / Password: @example_brew');
@@ -587,7 +587,7 @@ describe('?format=digital', () => {
     beforeEach(async () => {
       const shared = memoryProvider();
       const owner = await addUser(shared);
-      provider = shared.forOwner(owner.id) as LocalDataProvider;
+      provider = shared.forOwner(owner.organizationId) as LocalDataProvider;
       data = await seed(provider);
       app = express();
       app.use('/menus', new MenusRoutes(shared).router);

@@ -60,17 +60,21 @@ export function memoryProvider(): LocalDataProvider {
 // a tenth of a second hashing it. (Hashes carry their own cost, so verifying them is fast too.)
 export const FAST_COST = { logN: 4, r: 8, p: 1 };
 
-// Adds a user to the provider: by default an active admin who signs in with "pw-for-tests".
+// Adds a user to the provider: by default an active admin who signs in with "pw-for-tests", alone
+// in a new organization that's in the same state they are. Pass organizationId to put them in an
+// existing one instead. They're not an operator unless asked to be.
 export async function addUser(
   provider: LocalDataProvider,
-  overrides: Omit<NewUser, 'passwordHash'> & { password?: string | null } = { email: 'admin@example.com' },
+  overrides: Omit<NewUser, 'passwordHash' | 'organizationId'> & { organizationId?: string; password?: string | null } = { email: 'admin@example.com' },
 ): Promise<User> {
-  const { password = 'pw-for-tests', ...rest } = overrides;
+  const { password = 'pw-for-tests', organizationId, ...rest } = overrides;
+  const email = rest.email ?? 'admin@example.com';
   return provider.createUser({
     role: 'ADMIN',
     status: 'ACTIVE',
     ...rest,
-    email: rest.email ?? 'admin@example.com',
+    email,
+    organizationId: organizationId ?? (await provider.createOrganization({ name: `${email}'s taproom`, status: rest.status ?? 'ACTIVE' })).id,
     passwordHash: password === null ? null : await hashPassword(password, FAST_COST),
   });
 }
@@ -95,7 +99,9 @@ export function appWith(mountPath: string, router: express.Router, user?: User |
   const app = express();
   app.use(express.json({ limit: '5mb' }));
   if (user) {
-    const signedIn = toPublicUser(user as User);
+    const signedIn: PublicUser = 'organization' in user ? user : toPublicUser(user, {
+      id: user.organizationId, name: 'Test taproom', status: 'ACTIVE', createdAt: new Date(), approvedAt: null, approvedById: null,
+    });
     app.use((req, _res, next) => {
       req.user = signedIn;
       next();

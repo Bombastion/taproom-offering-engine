@@ -97,7 +97,7 @@ describe('sign-in', () => {
 
   it.each([
     [401, 'Incorrect email or password.', "That email and password didn't work."],
-    [403, JSON.stringify({ code: 'pending', message: 'Your account is waiting for an admin to approve it.' }), 'Your account is waiting for an admin to approve it.'],
+    [403, JSON.stringify({ code: 'pending', message: 'Your account is waiting to be approved.' }), 'Your account is waiting to be approved.'],
     [403, JSON.stringify({ code: 'disabled', message: 'This account has been disabled.' }), 'This account has been disabled.'],
     [429, 'Too many failed sign-in attempts.', 'Too many failed sign-in attempts.'],
   ])('explains a %i', async (code, body, message) => {

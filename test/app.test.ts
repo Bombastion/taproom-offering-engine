@@ -16,8 +16,8 @@ let admin: string;
 
 beforeEach(async () => {
   provider = memoryProvider();
-  const owner = await addUser(provider);
-  data = await seed(provider.forOwner(owner.id));
+  const owner = await addUser(provider, { email: 'admin@example.com', isOperator: true });
+  data = await seed(provider.forOwner(owner.organizationId));
   admin = await sessionCookieFor(provider, owner);
   app = createApp(provider);
 });
@@ -115,9 +115,9 @@ describe('signing in', () => {
     expect((await agent.get('/api/menus')).status).toBe(401);
   });
 
-  it('works end to end for a new person: request an account, wait, get approved, start with nothing', async () => {
+  it('works end to end for a new person: request an organization, wait, get approved, start with nothing', async () => {
     const ip = '203.0.113.50';
-    const signup = await request(app).post('/api/auth/signup').set('X-Forwarded-For', ip).send({ email: 'newbie@example.com', password: 'a-good-password', displayName: 'Newbie' });
+    const signup = await request(app).post('/api/auth/signup').set('X-Forwarded-For', ip).send({ email: 'newbie@example.com', password: 'a-good-password', displayName: 'Newbie', organizationName: 'Newbie Brewing' });
     expect(signup.status).toBe(202);
 
     // Waiting: can't sign in, and has no access to anything
@@ -126,19 +126,19 @@ describe('signing in', () => {
     expect(waiting.body.code).toBe('pending');
     expect((await request(app).get('/api/menus')).status).toBe(401);
 
-    // The admin sees the request and approves it
-    const users = (await request(app).get('/api/admin/users').set('Cookie', admin)).body;
-    expect(users.counts.PENDING).toBe(1);
-    const pending = users.users.find((u: { email: string }) => u.email === 'newbie@example.com');
-    expect((await request(app).post(`/api/admin/users/${pending.id}/approve`).set('Cookie', admin)).status).toBe(200);
+    // The operator sees the request and approves it
+    const list = (await request(app).get('/api/operator/organizations').set('Cookie', admin)).body;
+    expect(list.counts.PENDING).toBe(1);
+    const pending = list.organizations.find((o: { name: string }) => o.name === 'Newbie Brewing');
+    expect((await request(app).post(`/api/operator/organizations/${pending.id}/approve`).set('Cookie', admin)).status).toBe(200);
 
     // Now they can sign in, and see none of the admin's data
     const agent = request.agent(app);
     expect((await agent.post('/api/auth/login').set('X-Forwarded-For', ip).send({ email: 'newbie@example.com', password: 'a-good-password' })).status).toBe(200);
     expect((await agent.get('/api/menus')).body).toEqual([]);
     expect((await agent.get(`/api/menus/${data.menu.id}`)).status).toBe(404);
-    // ...nor the admin's user list
-    expect((await agent.get('/api/admin/users')).status).toBe(403);
+    // ...nor the operator's list, despite being the admin of their own organization
+    expect((await agent.get('/api/operator/organizations')).status).toBe(403);
     // The admin's menu is still published by its link
     expect((await agent.get(`/menus/${data.menu.id}?format=widget`)).status).toBe(200);
   });

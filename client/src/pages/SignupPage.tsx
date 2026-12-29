@@ -7,12 +7,13 @@ import { useSignupEnabled } from '../useAuthConfig';
 import { MugIcon } from '../components/Icons';
 import { Loading } from '../components/QueryState';
 
-// Asking for an account. Nothing is created that can be used yet: an admin has to approve the
-// request first, and there's no email, so the person finds out by trying to sign in later.
+// Asking for an account for a new organization; whoever asks becomes its admin. Nothing can be
+// used yet: an operator has to approve the request first, and there's no email, so the person finds out by trying to sign in later.
 export function SignupPage() {
   const session = useSession();
   const signupEnabled = useSignupEnabled();
   const [name, setName] = useState('');
+  const [organization, setOrganization] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -25,6 +26,10 @@ export function SignupPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!organization.trim()) {
+      setError('Enter the name of your organization.');
+      return;
+    }
     if (!email.trim() || !/^\S+@\S+\.\S+$/.test(email.trim())) {
       setError('Enter a valid email address.');
       return;
@@ -40,7 +45,7 @@ export function SignupPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.signup(email.trim(), password, name.trim() || null);
+      await api.signup(email.trim(), password, name.trim() || null, organization.trim());
       setSent(true);
     } catch (e) {
       setError(errorMessage(e));
@@ -67,7 +72,7 @@ export function SignupPage() {
               <div className="eyebrow">Taproom Offering Engine</div>
               <h1 className="page-title">Request sent</h1>
               <p className="muted">
-                An admin needs to approve your account before you can sign in. There's no email
+                Your request needs to be approved before you can sign in. There's no email
                 about it, so try signing in again later.
               </p>
             </div>
@@ -78,9 +83,13 @@ export function SignupPage() {
             <div className="page-header">
               <div className="eyebrow">Taproom Offering Engine</div>
               <h1 className="page-title">Request an account</h1>
-              <p className="muted">An admin will review your request. You can sign in once it's approved.</p>
+              <p className="muted">For a new organization, which you'll be the admin of. You can sign in once your request is approved.</p>
             </div>
             <form className="stack" onSubmit={submit} noValidate>
+              <label className="field-label">
+                Organization name
+                <input className="field" value={organization} onChange={(e) => setOrganization(e.target.value)} autoComplete="organization" maxLength={100} />
+              </label>
               <label className="field-label">
                 Your name (optional)
                 <input className="field" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} />

@@ -29,7 +29,7 @@ services:
       # trust its X-Forwarded-* headers for the real client IP. Don't set this if the app is
       # ever run without a proxy in front of it.
       - TOE_TRUST_PROXY=true
-      # The first admin account, created on startup if there are no users yet (after that these
+      # The first account (the operator), created on startup if there are no users yet (after that these
       # are ignored; accounts live in the database). TOE_ADMIN_USERNAME is the old name for
       # TOE_ADMIN_EMAIL and still works.
       # Set these in a local .env file (see .env.example) rather than editing this file —
@@ -37,7 +37,7 @@ services:
       - TOE_ADMIN_EMAIL=${TOE_ADMIN_EMAIL:-}
       - TOE_ADMIN_USERNAME=${TOE_ADMIN_USERNAME:-}
       - TOE_ADMIN_PASSWORD=${TOE_ADMIN_PASSWORD:?TOE_ADMIN_PASSWORD must be set before starting this service}
-      # Set to false to stop accepting requests for new accounts (existing accounts are unaffected)
+      # Set to false to stop accepting requests for new organizations (existing accounts are unaffected)
       - TOE_SIGNUP_ENABLED=${TOE_SIGNUP_ENABLED:-true}
   admin-client:
     # The mobile-friendly admin app in client/: a React build served by nginx. Not published on

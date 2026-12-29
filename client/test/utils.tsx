@@ -32,10 +32,10 @@ and either give a canned reply or compute one from the request. Anything unhandl
 request with a 599 and is listed in `unhandled`, so a test notices calls it didn't expect.
 */
 export function mockApi(handlers: Record<string, Handler>) {
-  // Admins' screens ask for the user list to show the "waiting for approval" badge; most tests
-  // aren't about that, so by default nobody is waiting
+  // Operators' screens ask for the organization list to show the "waiting for approval" badge; most
+  // tests aren't about that, so by default nobody is waiting
   handlers = {
-    'GET /api/admin/users': json({ users: [], counts: { PENDING: 0, ACTIVE: 0, DISABLED: 0 } }),
+    'GET /api/operator/organizations': json({ organizations: [], counts: { PENDING: 0, ACTIVE: 0, DISABLED: 0 } }),
     // The sign-in screens ask whether to offer "Request an account"
     'GET /api/auth/config': json({ signupEnabled: true }),
     ...handlers,
@@ -74,8 +74,16 @@ export function mockApi(handlers: Record<string, Handler>) {
   };
 }
 
-export const ADMIN: SessionUser = { id: 'u1', email: 'admin@example.com', displayName: 'Admin', role: 'ADMIN' };
-export const MEMBER: SessionUser = { id: 'u2', email: 'member@example.com', displayName: null, role: 'USER' };
+// The operator, who also admins their own organization
+export const ADMIN: SessionUser = {
+  id: 'u1', email: 'admin@example.com', displayName: 'Admin', role: 'ADMIN', isOperator: true,
+  organization: { id: 'o1', name: 'My taproom' },
+};
+// Someone in another organization with no say over the installation
+export const MEMBER: SessionUser = {
+  id: 'u2', email: 'member@example.com', displayName: null, role: 'READER', isOperator: false,
+  organization: { id: 'o2', name: 'Other Brewing' },
+};
 
 // Renders the real app routes at a URL, signed in by default. `signedIn: 'unknown'` leaves the
 // app not yet knowing, so it asks the server (GET /api/auth/me) like it does on a fresh page load.

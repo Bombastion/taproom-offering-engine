@@ -20,9 +20,9 @@ model Brewery {
   name String
   defaultLogo String?
   location String?
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId])
 }
@@ -32,9 +32,9 @@ model ItemContainer {
   containerName String
   displayName String
   order Int?
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId])
 }
@@ -44,9 +44,9 @@ model SaleContainer {
   containerId String
   menuItemId String
   price Float
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId])
 }
@@ -60,9 +60,9 @@ model Item {
   abv Float?
   description String?
   category String?
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId])
 }
@@ -74,9 +74,9 @@ model Menu {
   logo String?
   // The brewery whose name the print view and menu board leave off. Null shows every brewery's name.
   defaultBreweryId String?
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId])
 }
@@ -90,9 +90,9 @@ model SubMenu {
   // The public views this section is left off of: any of "print", "board" (the menu board) and
   // "widget". Empty shows it everywhere.
   hiddenOn String[] @default([])
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId])
 }
@@ -109,9 +109,9 @@ model MenuItem {
   // Inactive items stay on the section (keeping their place and prices) but are left off the
   // published menu views
   active Boolean @default(true)
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@index([ownerId])
 }
@@ -127,16 +127,18 @@ model MenuDesign {
   version Int
   spec Json
   updatedAt DateTime @updatedAt
-  // Whose this is. Everything the admin app shows or changes is limited to its owner.
+  // The organization this belongs to. Everything the admin app shows or changes is limited to it.
   ownerId String
-  owner User @relation(fields: [ownerId], references: [id])
+  owner Organization @relation(fields: [ownerId], references: [id])
 
   @@unique([menuId, view])
   @@index([ownerId])
 }
 
+// Each role includes the ones before it
 enum UserRole {
-  USER
+  READER
+  WRITER
   ADMIN
 }
 
@@ -146,19 +148,21 @@ enum UserStatus {
   DISABLED
 }
 
-model User {
+enum OrganizationStatus {
+  PENDING
+  ACTIVE
+  DISABLED
+}
+
+// Who owns menus and everything on them. People belong to one organization.
+model Organization {
   id  String  @id @default(uuid())
-  // Lowercased and trimmed; this is what people sign in with
-  email String @unique
-  displayName String?
-  // "scrypt$..." (see auth/passwords.ts). Null means the account can't sign in.
-  passwordHash String?
-  role UserRole @default(USER)
-  status UserStatus @default(PENDING)
+  name String
+  status OrganizationStatus @default(PENDING)
   createdAt DateTime @default(now())
   approvedAt DateTime?
   approvedById String?
-  sessions Session[]
+  users User[]
   breweries Brewery[]
   containers ItemContainer[]
   saleContainers SaleContainer[]
@@ -167,6 +171,28 @@ model User {
   subMenus SubMenu[]
   menuItems MenuItem[]
   menuDesigns MenuDesign[]
+}
+
+model User {
+  id  String  @id @default(uuid())
+  // Lowercased and trimmed; this is what people sign in with
+  email String @unique
+  displayName String?
+  // "scrypt$..." (see auth/passwords.ts). Null means the account can't sign in.
+  passwordHash String?
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id])
+  // What they may do within their organization
+  role UserRole @default(READER)
+  // Runs the server: approves and disables organizations. Separate from the role.
+  isOperator Boolean @default(false)
+  status UserStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  approvedAt DateTime?
+  approvedById String?
+  sessions Session[]
+
+  @@index([organizationId])
 }
 
 model Session {
