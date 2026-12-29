@@ -85,6 +85,9 @@ export const MEMBER: SessionUser = {
   organization: { id: 'o2', name: 'Other Brewing' },
 };
 
+// Someone who can only look, in the operator's organization
+export const READER: SessionUser = { ...ADMIN, id: 'u3', email: 'reader@example.com', displayName: null, role: 'READER', isOperator: false };
+
 // Renders the real app routes at a URL, signed in by default. `signedIn: 'unknown'` leaves the
 // app not yet knowing, so it asks the server (GET /api/auth/me) like it does on a fresh page load.
 export function renderApp(path: string, { signedIn = true as boolean | 'unknown', as: who = ADMIN }: { signedIn?: boolean | 'unknown'; as?: SessionUser } = {}) {

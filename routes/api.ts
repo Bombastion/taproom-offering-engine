@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Request, Response } from 'express';
 import Routes from './common';
 import { DataProvider, DataProviderError } from '../storage/providers';
+import { hasRole, UserRole } from '../models/users';
 import { Menu, MENU_VIEWS, MenuItem, SubMenu } from '../models/menus';
 import { Item } from '../models/items';
 import { Brewery } from '../models/breweries';
@@ -27,6 +28,9 @@ provider that is limited to its rows (DataProvider.forOwner), so another organiz
 and so on
 aren't just hidden from the lists, they don't exist as far as a request is concerned (404). The
 handlers below must only use `this.data`, never the unscoped `this.dataProvider`; a test checks that.
+
+Every route needs the writer role unless it is marked as readable, so a route added later is closed
+to readers until someone decides otherwise. A test goes through them all.
 */
 
 type Ordered = { order: number | null };
@@ -212,14 +216,20 @@ export class ApiRoutes extends Routes {
   }
 
   registerRoutes(): void {
-    // Wraps a handler so it works on the signed-in user's organization, and thrown DataProviderErrors become
-    // proper 4xx responses.
-    const handle = (fn: (req: Request, res: Response) => Promise<void>) => {
+    // Wraps a handler so it works on the signed-in user's organization, only for users with at least
+    // the `minimum` role, and thrown DataProviderErrors become proper 4xx responses.
+    const handle = (fn: (req: Request, res: Response) => Promise<void>, minimum: UserRole = 'WRITER') => {
       return async (req: Request, res: Response) => {
         try {
           if (!req.user) {
             // requireSession keeps this from happening; refuse anyway rather than guess a user
             res.status(401).send('Sign in required');
+            return;
+          }
+          // Checked before anything is looked up or read from the request. The role comes from the
+          // database on every request (see sessionMiddleware), so a change applies straight away.
+          if (!hasRole(req.user.role, minimum)) {
+            res.status(403).send("You don't have permission to do that.");
             return;
           }
           await this.scoped.run(this.dataProvider.forOwner(req.user.organization.id), () => fn(req, res));
@@ -247,7 +257,7 @@ export class ApiRoutes extends Routes {
       }
       result.sort((a, b) => (a.displayName ?? '').localeCompare(b.displayName ?? ''));
       res.json(result);
-    }));
+    }, 'READER'));
 
     this.router.post('/menus', handle(async (req, res) => {
       const displayName = requiredString(req.body, 'displayName');
@@ -298,7 +308,7 @@ export class ApiRoutes extends Routes {
         defaultBreweryId: menu.defaultBreweryId ?? null,
         sections: sectionResults,
       });
-    }));
+    }, 'READER'));
 
     // Renames a menu and/or sets its default brewery, whose name the print view and menu board
     // leave off. `defaultBreweryId` is a brewery ID, or null to name every brewery again; leave it
@@ -907,6 +917,6 @@ export class ApiRoutes extends Routes {
     // Unknown /api routes get a JSON 404 rather than falling through to the HTML routes
     this.router.use(handle(async () => {
       throw notFound('API route');
-    }));
+    }, 'READER'));
   }
 }

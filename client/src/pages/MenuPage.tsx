@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage, hiddenOnText, MenuDetail, plural, stampPrintLink } from '../api';
+import { useCanEdit } from '../auth';
 import { PageHeader, Screen } from '../components/Screen';
 import { ChevronRight, DesignIcon, PencilIcon, PlusIcon, PrintIcon, ReorderIcon, ScreenIcon } from '../components/Icons';
 import { ChipSection } from '../components/ChipSection';
@@ -20,7 +21,9 @@ export function MenuPage() {
   const [sheet, setSheet] = useState<'rename' | 'add' | null>(null);
   const [reordering, setReordering] = useState(false);
   const [savingDefaultBrewery, setSavingDefaultBrewery] = useState(false);
-  const breweries = useQuery({ queryKey: ['breweries'], queryFn: api.breweries });
+  // Readers can look at the menu and download it, nothing else
+  const canEdit = useCanEdit();
+  const breweries = useQuery({ queryKey: ['breweries'], queryFn: api.breweries, enabled: canEdit });
 
   const name = menu.data?.displayName ?? 'Menu';
 
@@ -61,74 +64,86 @@ export function MenuPage() {
             <PageHeader eyebrow="Menu" title={menu.data.displayName} mono={menu.data.internalName} />
 
             <div className="chip-sections">
-              <ChipSection title="Menu management">
-                <button type="button" className="chip" onClick={() => setSheet('rename')}>
-                  <PencilIcon />Rename
-                </button>
-                {menu.data.sections.length > 1 && (
-                  <button type="button" className={`chip${reordering ? ' chip-on' : ''}`} aria-pressed={reordering} onClick={() => setReordering((r) => !r)}>
-                    <ReorderIcon />{reordering ? 'Done' : 'Reorder'}
+              {canEdit && (
+                <ChipSection title="Menu management">
+                  <button type="button" className="chip" onClick={() => setSheet('rename')}>
+                    <PencilIcon />Rename
                   </button>
-                )}
-              </ChipSection>
+                  {menu.data.sections.length > 1 && (
+                    <button type="button" className={`chip${reordering ? ' chip-on' : ''}`} aria-pressed={reordering} onClick={() => setReordering((r) => !r)}>
+                      <ReorderIcon />{reordering ? 'Done' : 'Reorder'}
+                    </button>
+                  )}
+                </ChipSection>
+              )}
               <ChipSection title="Print menu">
-                <Link className="chip" to={`/menus/${menuId}/design/print`}>
-                  <DesignIcon />Design print menu
-                </Link>
+                {canEdit && (
+                  <Link className="chip" to={`/menus/${menuId}/design/print`}>
+                    <DesignIcon />Design print menu
+                  </Link>
+                )}
                 <a className="chip" href={`/menus/${menuId}?format=print`} target="_blank" rel="noopener" onClick={(e) => stampPrintLink(e, menuId)}>
                   <PrintIcon />Print menu (PDF)
                 </a>
               </ChipSection>
-              <ChipSection title="Digital menu">
-                <Link className="chip" to={`/menus/${menuId}/design/board`}>
-                  <DesignIcon />Design menu board
-                </Link>
-                {menu.data.hasLogo && (
-                  <a className="chip" href={`/menus/${menuId}?format=digital`} target="_blank" rel="noopener">
-                    <ScreenIcon />Menu board images
-                  </a>
-                )}
-              </ChipSection>
+              {(canEdit || menu.data.hasLogo) && (
+                <ChipSection title="Digital menu">
+                  {canEdit && (
+                    <Link className="chip" to={`/menus/${menuId}/design/board`}>
+                      <DesignIcon />Design menu board
+                    </Link>
+                  )}
+                  {menu.data.hasLogo && (
+                    <a className="chip" href={`/menus/${menuId}?format=digital`} target="_blank" rel="noopener">
+                      <ScreenIcon />Menu board images
+                    </a>
+                  )}
+                </ChipSection>
+              )}
             </div>
 
-            <LogoEditor
-              label="Menu logo"
-              logo={menu.data.logo}
-              hint="Shown on the print view, menu board images and website widget"
-              removeWarning="The print view and website widget will show no logo, and the menu board images won't be available until you upload a new one."
-              onUpload={async (logo) => {
-                await api.setMenuLogo(menuId, logo);
-                await queryClient.invalidateQueries({ queryKey });
-                toast('Menu logo updated');
-              }}
-              onRemove={async () => {
-                await api.removeMenuLogo(menuId);
-                await queryClient.invalidateQueries({ queryKey });
-                toast('Menu logo removed');
-              }}
-            />
+            {canEdit && (
+              <>
+                <LogoEditor
+                  label="Menu logo"
+                  logo={menu.data.logo}
+                  hint="Shown on the print view, menu board images and website widget"
+                  removeWarning="The print view and website widget will show no logo, and the menu board images won't be available until you upload a new one."
+                  onUpload={async (logo) => {
+                    await api.setMenuLogo(menuId, logo);
+                    await queryClient.invalidateQueries({ queryKey });
+                    toast('Menu logo updated');
+                  }}
+                  onRemove={async () => {
+                    await api.removeMenuLogo(menuId);
+                    await queryClient.invalidateQueries({ queryKey });
+                    toast('Menu logo removed');
+                  }}
+                />
 
-            <section className="panel stack-sm" aria-label="Default brewery">
-              <label className="field-label">
-                Default brewery
-                <select
-                  className="field"
-                  value={menu.data.defaultBreweryId ?? ''}
-                  disabled={savingDefaultBrewery || breweries.isPending}
-                  onChange={(e) => changeDefaultBrewery(e.target.value || null)}
-                >
-                  <option value="">None — name every brewery</option>
-                  {breweries.data?.map((brewery) => (
-                    <option key={brewery.id} value={brewery.id}>{brewery.name}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="muted-sm">
-                {breweries.isError
-                  ? "Couldn't load your breweries to choose from."
-                  : "Its name is left off the print view and menu board. Other breweries are still named."}
-              </div>
-            </section>
+                <section className="panel stack-sm" aria-label="Default brewery">
+                  <label className="field-label">
+                    Default brewery
+                    <select
+                      className="field"
+                      value={menu.data.defaultBreweryId ?? ''}
+                      disabled={savingDefaultBrewery || breweries.isPending}
+                      onChange={(e) => changeDefaultBrewery(e.target.value || null)}
+                    >
+                      <option value="">None — name every brewery</option>
+                      {breweries.data?.map((brewery) => (
+                        <option key={brewery.id} value={brewery.id}>{brewery.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="muted-sm">
+                    {breweries.isError
+                      ? "Couldn't load your breweries to choose from."
+                      : "Its name is left off the print view and menu board. Other breweries are still named."}
+                  </div>
+                </section>
+              </>
+            )}
 
             <div className="section-head">
               <h2>Sections</h2>
@@ -141,17 +156,27 @@ export function MenuPage() {
               {menu.data.sections.length === 0 && (
                 <div className="empty">
                   <strong>No sections yet</strong>
-                  Sections group what's pouring, like "Drafts" or "Guest Taps".
+                  {canEdit ? 'Sections group what\'s pouring, like "Drafts" or "Guest Taps".' : 'Nothing has been added to this menu.'}
                 </div>
               )}
               {menu.data.sections.map((section, index) =>
-                reordering ? (
+                reordering && canEdit ? (
                   <div key={section.id} className="card card-static">
                     <div className="card-main">
                       <div className="card-title">{section.displayName}</div>
                       <div className="card-meta">{plural(section.itemCount, 'item')}</div>
                     </div>
                     <MoveButtons label={section.displayName} index={index} count={menu.data.sections.length} onMove={move} />
+                  </div>
+                ) : !canEdit ? (
+                  <div key={section.id} className="card">
+                    <div className="card-main">
+                      <div className="card-title-row">
+                        <span className="card-title">{section.displayName}</span>
+                        <span className="count-pill">{section.itemCount - section.inactiveCount}</span>
+                      </div>
+                      <div className="card-meta">{section.itemNames.join(', ') || 'Nothing on right now'}</div>
+                    </div>
                   </div>
                 ) : (
                   <Link key={section.id} to={`/menus/${menuId}/sections/${section.id}`} className="card">
@@ -175,7 +200,7 @@ export function MenuPage() {
               )}
             </div>
 
-            {!reordering && (
+            {canEdit && !reordering && (
               <button type="button" className="btn-dashed" onClick={() => setSheet('add')}>
                 <PlusIcon />Add section
               </button>

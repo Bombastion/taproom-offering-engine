@@ -5,6 +5,13 @@ import { Organization } from './organizations';
 // What someone may do within their organization. Each role includes the ones before it.
 export type UserRole = 'READER' | 'WRITER' | 'ADMIN';
 
+const ROLE_RANK: Record<UserRole, number> = { READER: 0, WRITER: 1, ADMIN: 2 };
+
+// Whether a role includes everything `minimum` may do
+export function hasRole(role: UserRole, minimum: UserRole): boolean {
+    return ROLE_RANK[role] >= ROLE_RANK[minimum];
+}
+
 // PENDING: signed up, waiting to be approved. DISABLED: turned away or turned off.
 // Only ACTIVE users of an ACTIVE organization can sign in.
 export type UserStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';

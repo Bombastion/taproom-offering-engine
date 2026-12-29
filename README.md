@@ -445,8 +445,17 @@ signed in" lasts 30 days. Failed sign-ins are limited to 30 per 10 minutes per I
 #### Organizations
 
 Menus, items, breweries, pour sizes and designs belong to an **organization**, and every account
-belongs to exactly one. Each account has a role in it (reader, writer or admin); for now every account
-is the admin of its own organization, and nothing limits what a role can do yet.
+belongs to exactly one. Each account has a role in it, and each role includes the ones before it:
+
+| Role | Can |
+| ---- | --- |
+| Reader | List and open the organization's menus, and view or download the print PDF and menu board images |
+| Writer | Also edit menus, sections, items, breweries, pour sizes, logos and designs |
+| Admin | Also manage the organization's members (not available yet) |
+
+For now every account is the admin of its own organization, since there's no way yet to add a second
+person to one. Roles limit the admin app, not the [public menu links](#public-menu-urls), which anyone
+with the link can open.
 
 Separately from roles, an account can be an **operator**: whoever runs the installation. The first
 account is one. Operators approve and turn off organizations, and see only their own organization's

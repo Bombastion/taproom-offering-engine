@@ -23,6 +23,12 @@ export type SessionUser = {
   organization: { id: string; name: string };
 };
 
+// Whether a role may change menus and what's on them. The server enforces this; here it only
+// decides what to offer.
+export function canEdit(role: SessionUser['role']): boolean {
+  return role !== 'READER';
+}
+
 export type SessionState =
   // The server hasn't been asked yet whether the browser's cookie is still good
   | { status: 'loading' }
@@ -70,4 +76,9 @@ function subscribe(listener: () => void) {
 
 export function useSessionState(): SessionState {
   return useSyncExternalStore(subscribe, getSession);
+}
+
+export function useCanEdit(): boolean {
+  const session = useSessionState();
+  return session.status === 'signedIn' && canEdit(session.user.role);
 }

@@ -53,6 +53,9 @@ test:watch` re-runs them as you edit. See `TESTING.md` at the repo root for runn
 - Accounts: `/signup` (request an account for a new organization), `/account` (change password, sign
   out) and `/organizations` (operators only: approve, reject, disable, enable). Everyone else gets
   "not found" for `/organizations`.
+- Readers get the menu list and a read-only menu screen with the download links. The editing screens
+  are behind `RequireWriter` (`src/app.tsx`) and are "not found" for them. A 403 from the server makes
+  the app ask who is signed in again, in case the role changed.
 - `src/components/Screen.tsx`: the shared shell (top bar with Back and Home, breadcrumbs, tab bar).
 - `docker/`: nginx config used by the image.
 

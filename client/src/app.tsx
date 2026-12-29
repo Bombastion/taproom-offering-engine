@@ -1,6 +1,7 @@
 import { Navigate, Outlet, RouteObject, useLocation } from 'react-router';
 import { QueryClient } from '@tanstack/react-query';
 import { retrySession, useSession } from './session';
+import { canEdit } from './auth';
 import { ApiError } from './api';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
@@ -57,6 +58,13 @@ export function RequireOperator() {
   return <Outlet />;
 }
 
+// Editing screens. Readers get "not found" for these, the same way.
+export function RequireWriter() {
+  const session = useSession();
+  if (session.status === 'signedIn' && !canEdit(session.user.role)) return <NotFoundPage />;
+  return <Outlet />;
+}
+
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/signup', element: <SignupPage /> },
@@ -67,17 +75,22 @@ export const routes: RouteObject[] = [
       { element: <RequireOperator />, children: [{ path: '/organizations', element: <OrganizationsPage /> }] },
       { path: '/', element: <HomePage /> },
       { path: '/menus/:menuId', element: <MenuPage /> },
-      { path: '/menus/:menuId/design/print', element: <PrintDesignPage /> },
-      { path: '/menus/:menuId/design/board', element: <BoardDesignPage /> },
-      { path: '/menus/:menuId/sections/:sectionId', element: <SectionPage /> },
-      { path: '/menus/:menuId/sections/:sectionId/items/new', element: <ItemEditorPage /> },
-      { path: '/menus/:menuId/sections/:sectionId/items/:menuItemId', element: <ItemEditorPage /> },
-      { path: '/items', element: <ItemsPage /> },
-      { path: '/items/new', element: <LibraryItemPage /> },
-      { path: '/items/:itemId', element: <LibraryItemPage /> },
-      { path: '/breweries', element: <BreweriesPage /> },
-      { path: '/breweries/:breweryId', element: <BreweryPage /> },
-      { path: '/pour-sizes', element: <PourSizesPage /> },
+      {
+        element: <RequireWriter />,
+        children: [
+          { path: '/menus/:menuId/design/print', element: <PrintDesignPage /> },
+          { path: '/menus/:menuId/design/board', element: <BoardDesignPage /> },
+          { path: '/menus/:menuId/sections/:sectionId', element: <SectionPage /> },
+          { path: '/menus/:menuId/sections/:sectionId/items/new', element: <ItemEditorPage /> },
+          { path: '/menus/:menuId/sections/:sectionId/items/:menuItemId', element: <ItemEditorPage /> },
+          { path: '/items', element: <ItemsPage /> },
+          { path: '/items/new', element: <LibraryItemPage /> },
+          { path: '/items/:itemId', element: <LibraryItemPage /> },
+          { path: '/breweries', element: <BreweriesPage /> },
+          { path: '/breweries/:breweryId', element: <BreweryPage /> },
+          { path: '/pour-sizes', element: <PourSizesPage /> },
+        ],
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

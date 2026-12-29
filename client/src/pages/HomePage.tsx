@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, plural } from '../api';
+import { useCanEdit } from '../auth';
 import { PageHeader, Screen } from '../components/Screen';
 import { ChevronRight, ListIcon, PlusIcon } from '../components/Icons';
 import { Loading, LoadError } from '../components/QueryState';
@@ -14,21 +15,26 @@ export function HomePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const canEdit = useCanEdit();
 
   return (
     <Screen barTitle="Taproom Offering Engine">
       <div className="page">
         <PageHeader
-          eyebrow="Menu manager"
+          eyebrow={canEdit ? 'Menu manager' : 'Taproom menus'}
           title="Menus"
-          sub="What's pouring, how it's grouped, and what it costs. Changes show on the website widget and printed menus."
+          sub={
+            canEdit
+              ? "What's pouring, how it's grouped, and what it costs. Changes show on the website widget and printed menus."
+              : "What's pouring now. Open a menu to view or download it."
+          }
         />
 
         {menus.isPending && <Loading />}
         {menus.isError && <LoadError error={menus.error} onRetry={() => menus.refetch()} />}
         {menus.data && (
           <div className="stack-sm">
-            {menus.data.length === 0 && <div className="empty">No menus yet. Create your first one below.</div>}
+            {menus.data.length === 0 && <div className="empty">{canEdit ? 'No menus yet. Create your first one below.' : 'No menus yet.'}</div>}
             {menus.data.map((menu) => (
               <Link key={menu.id} to={`/menus/${menu.id}`} className="card">
                 <div className="card-icon"><ListIcon /></div>
@@ -44,9 +50,11 @@ export function HomePage() {
           </div>
         )}
 
-        <button type="button" className="btn-dashed" onClick={() => setCreating(true)}>
-          <PlusIcon />New menu
-        </button>
+        {canEdit && (
+          <button type="button" className="btn-dashed" onClick={() => setCreating(true)}>
+            <PlusIcon />New menu
+          </button>
+        )}
       </div>
 
       {creating && (
