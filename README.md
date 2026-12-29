@@ -456,9 +456,21 @@ belongs to exactly one. Each account has a role in it, and each role includes th
 Whoever requests an organization is its first admin, and adds everyone else (below). Roles limit the admin app, not the [public menu links](#public-menu-urls), which anyone
 with the link can open.
 
-Separately from roles, an account can be an **operator**: whoever runs the installation. The first
-account is one. Operators approve and turn off organizations, and see only their own organization's
-menus and items, like everyone.
+Separately from roles, an account can be an **operator**: whoever runs the installation. Operators
+approve and turn off organizations, and see only their own organization's menus and items, like
+everyone.
+
+The first account is an operator, and the admin of an organization called "My taproom". It's created
+at startup from `TOE_ADMIN_EMAIL` and `TOE_ADMIN_PASSWORD`, but only while there are no users at all.
+After that the accounts live in the database: changing `TOE_ADMIN_PASSWORD` later does **not** change
+an existing account's password.
+
+No screen makes someone else an operator. To do it, run this on the server, with their email in
+lowercase (use `false` to take it away again):
+
+```sh
+docker compose exec db psql -U postgres -c "UPDATE \"User\" SET \"isOperator\" = true WHERE email = 'someone@example.com';"
+```
 
 #### Adding people to your organization
 
@@ -469,8 +481,8 @@ and send it however you like.
   password and are in straight away. It works once, for 7 days; inviting the same email again
   replaces it, and you can revoke it before it's used.
 - **Join link**, for your whole staff: anyone who has it can ask to join, and waits until an admin
-  approves them and picks their role (reader unless you change it). The Members menu shows how many
-  are waiting. You can replace the link or turn it off.
+  approves them and picks their role (reader unless you change it). A dot on the menu button shows
+  when someone is waiting. You can replace the link or turn it off.
 
 A link is shown only when it's made, so make a new one if you lose it. An email address can have only
 one account, in one organization. Admins can change members' roles and disable or re-enable them,
@@ -479,7 +491,7 @@ operator. An invite stops working if the admin who made it is no longer an admin
 
 #### Requesting and approving organizations
 
-Anyone can ask for an account from the sign-in screen ("Request one"): organization name, their own
+Anyone can ask for a new organization from the sign-in screen ("Request one"): organization name, their own
 name (optional), email and a password of at least 10 characters. That creates a **pending**
 organization with a pending admin account, which can't sign in. An operator approves or rejects it on
 the **Organizations** screen (More menu → Organizations; a dot on the menu button shows when requests
@@ -520,10 +532,6 @@ that way. If the email isn't found, it lists the operator accounts, so this also
 operator who has forgotten which email they used. Without a terminal (a script, say), pipe the password in
 with `--password-stdin`; the password is never taken as an argument, so it doesn't end up in shell
 history. Outside Docker, run `npm run user:reset-password -- <email>` with `DATABASE_URL` set.
-
-The first account (an operator, admin of an organization called "My taproom") is created at startup, from `TOE_ADMIN_EMAIL` and `TOE_ADMIN_PASSWORD`, but only
-while there are no users at all. After that the accounts live in the database: changing
-`TOE_ADMIN_PASSWORD` later does **not** change an existing account's password.
 
 #### Data ownership
 
@@ -601,13 +609,13 @@ None of the tests need a database. See [TESTING.md](TESTING.md) for more.
 
 ```
 server.ts, app.ts       Entry point and Express app (middleware, routes)
-routes/                 menus.ts (public formats), api.ts (menu data and design API), auth.ts (sign in/out, signup, password), operator.ts (approving and disabling organizations)
+routes/                 menus.ts (public formats), api.ts (menu data and design API), auth.ts (sign in/out, signup, invite and join links, password), organization.ts (members), operator.ts (approving and disabling organizations)
 auth/                   Password hashing, sessions, creating the first admin, password reset, settings
 scripts/                Commands run on the server (reset-password)
 middleware/             Session check, same-origin check and rate limits
 storage/providers.ts    Data layer: Prisma/Postgres, plus an in-memory provider used by tests
 prisma/                 Schema and migrations
-print/                  The print menu: what it shows (model.ts, shared with the board), how it looks (css.ts) and the page itself (render.ts)
+print/                  The print menu: what it shows (model.ts, shared with the board) and the PDF itself (pdf.ts)
 board/                  The menu board: layout as a PDF, rendered to PNGs (render.ts)
 models/menuDesign.ts    The print design format, its defaults and validation, and the pieces the board design shares; models/boardDesign.ts is the board's; models/fonts.ts is the font list
 public/                 Fonts

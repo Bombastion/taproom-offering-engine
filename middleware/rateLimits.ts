@@ -29,7 +29,7 @@ export const loginLimiter = rateLimit({
   requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
 });
 
-// Requesting an account is open to anyone, and every request adds a row an admin has to look at,
+// Requesting an account is open to anyone, and every request adds a row an operator has to look at,
 // so it's tight: 5 requests per hour per IP, successful or not.
 export const signupLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
