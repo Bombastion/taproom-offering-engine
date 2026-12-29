@@ -7,7 +7,7 @@ declare global {
   namespace Express {
     interface Request {
       // The signed-in user, set by sessionMiddleware when the request carries a valid session
-      // for an active user
+      // for an active user of an active organization
       user?: PublicUser;
     }
   }
@@ -36,8 +36,8 @@ export function requiresAuth(req: Request): boolean {
   return !(req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS');
 }
 
-// Looks up the session cookie and, if it belongs to a live session of an active user, puts that
-// user on the request. Doesn't reject anything by itself; see requireSession.
+// Looks up the session cookie and, if it belongs to a live session of an active user in an active
+// organization, puts that user on the request. Doesn't reject anything by itself; see requireSession.
 export function sessionMiddleware(dataProvider: DataProvider) {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     const token = readCookie(req, SESSION_COOKIE);
@@ -48,9 +48,13 @@ export function sessionMiddleware(dataProvider: DataProvider) {
           await dataProvider.deleteSession(session.id);
         } else {
           const user = await dataProvider.getUser(session.userId);
-          // Checked on every request, so disabling a user locks them out straight away
+          // Both are checked on every request, so disabling a user or their organization locks
+          // them out straight away
           if (user && user.status === 'ACTIVE') {
-            req.user = toPublicUser(user);
+            const organization = await dataProvider.getOrganization(user.organizationId);
+            if (organization?.status === 'ACTIVE') {
+              req.user = toPublicUser(user, organization);
+            }
           }
         }
       }
@@ -69,15 +73,15 @@ export function requireSession(req: Request, res: Response, next: NextFunction):
   res.status(401).send('Authentication required.');
 }
 
-// For the user-management routes: only admins. Checked against the account as it is now (the
-// role comes from the database on every request), so demoting someone takes effect immediately.
-export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+// For the routes that approve and disable organizations: only operators. Checked against the
+// account as it is now, since it comes from the database on every request.
+export function requireOperator(req: Request, res: Response, next: NextFunction): void {
   if (!req.user) {
     res.status(401).send('Authentication required.');
     return;
   }
-  if (req.user.role !== 'ADMIN') {
-    res.status(403).send('Only admins can do that.');
+  if (!req.user.isOperator) {
+    res.status(403).send('Only operators can do that.');
     return;
   }
   next();

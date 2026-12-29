@@ -23,7 +23,7 @@ let app: Express;
 beforeEach(async () => {
   const storage = memoryProvider();
   const owner = await addUser(storage);
-  provider = storage.forOwner(owner.id);
+  provider = storage.forOwner(owner.organizationId);
   data = await seed(provider);
   app = appWith('/api', new ApiRoutes(storage).router, owner);
 });

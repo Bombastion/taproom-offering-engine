@@ -1,9 +1,11 @@
 import { FormEvent, useState } from 'react';
 import { api, errorMessage } from '../api';
-import { MIN_PASSWORD_LENGTH, useSessionState } from '../auth';
+import { MIN_PASSWORD_LENGTH, SessionUser, useSessionState } from '../auth';
 import { useSignOut } from '../useSignOut';
 import { PageHeader, Screen } from '../components/Screen';
 import { useToast } from '../components/Toast';
+
+const ROLE_NAMES: Record<SessionUser['role'], string> = { READER: 'Reader', WRITER: 'Writer', ADMIN: 'Admin' };
 
 export function AccountPage() {
   const session = useSessionState();
@@ -55,8 +57,12 @@ export function AccountPage() {
 
         <div className="list-panel">
           <div className="lib-row account-row">
+            <span>Organization</span>
+            <span className="muted">{user.organization.name}</span>
+          </div>
+          <div className="lib-row account-row">
             <span>Role</span>
-            <span className="muted">{user.role === 'ADMIN' ? 'Admin' : 'Member'}</span>
+            <span className="muted">{ROLE_NAMES[user.role]}</span>
           </div>
         </div>
 

@@ -290,12 +290,12 @@ describe('removing', () => {
 describe('users and sessions', () => {
   it('creates users with defaults, lowercasing the email', async () => {
     const provider = memoryProvider();
-    const user = await provider.createUser({ email: '  Brewer@Example.COM ' });
+    const user = await provider.createUser({ organizationId: 'org-1', email: '  Brewer@Example.COM ' });
     expect(user).toMatchObject({
       email: 'brewer@example.com',
       displayName: null,
       passwordHash: null,
-      role: 'USER',
+      role: 'READER',
       status: 'PENDING',
       approvedAt: null,
       approvedById: null,
@@ -305,21 +305,21 @@ describe('users and sessions', () => {
   });
 
   it('keeps the fields it is given', async () => {
-    const user = await memoryProvider().createUser({ email: 'a@b.co', displayName: 'A', passwordHash: 'h', role: 'ADMIN', status: 'ACTIVE' });
+    const user = await memoryProvider().createUser({ organizationId: 'org-1', email: 'a@b.co', displayName: 'A', passwordHash: 'h', role: 'ADMIN', status: 'ACTIVE' });
     expect(user).toMatchObject({ displayName: 'A', passwordHash: 'h', role: 'ADMIN', status: 'ACTIVE' });
   });
 
   it('refuses a second account with the same email, in any case', async () => {
     const provider = memoryProvider();
-    await provider.createUser({ email: 'a@b.co' });
-    const error = await provider.createUser({ email: 'A@B.CO' }).catch((e: unknown) => e);
+    await provider.createUser({ organizationId: 'org-1', email: 'a@b.co' });
+    const error = await provider.createUser({ organizationId: 'org-1', email: 'A@B.CO' }).catch((e: unknown) => e);
     expect((error as DataProviderError).statusCode).toBe(409);
     expect(await provider.countUsers()).toBe(1);
   });
 
   it('finds users by id and by email, ignoring case', async () => {
     const provider = memoryProvider();
-    const user = await provider.createUser({ email: 'a@b.co' });
+    const user = await provider.createUser({ organizationId: 'org-1', email: 'a@b.co' });
     expect(await provider.getUser(user.id)).toEqual(user);
     expect(await provider.getUserByEmail(' A@b.Co')).toEqual(user);
     expect(await provider.getUser('nope')).toBeNull();
@@ -328,17 +328,17 @@ describe('users and sessions', () => {
 
   it('hands out copies, so callers cannot change stored users', async () => {
     const provider = memoryProvider();
-    const user = await provider.createUser({ email: 'a@b.co', role: 'USER' });
+    const user = await provider.createUser({ organizationId: 'org-1', email: 'a@b.co', role: 'READER' });
     user.role = 'ADMIN';
     (await provider.getUser(user.id))!.status = 'ACTIVE';
-    expect(await provider.getUser(user.id)).toMatchObject({ role: 'USER', status: 'PENDING' });
+    expect(await provider.getUser(user.id)).toMatchObject({ role: 'READER', status: 'PENDING' });
   });
 
   it('counts users', async () => {
     const provider = memoryProvider();
     expect(await provider.countUsers()).toBe(0);
-    await provider.createUser({ email: 'a@b.co' });
-    await provider.createUser({ email: 'c@d.co' });
+    await provider.createUser({ organizationId: 'org-1', email: 'a@b.co' });
+    await provider.createUser({ organizationId: 'org-1', email: 'c@d.co' });
     expect(await provider.countUsers()).toBe(2);
   });
 
@@ -384,15 +384,15 @@ describe('users and sessions', () => {
   });
 });
 
-describe('limited to one user (forOwner)', () => {
+describe('limited to one organization (forOwner)', () => {
   let provider: LocalDataProvider;
   let alice: string;
   let bob: string;
 
   beforeEach(async () => {
     provider = memoryProvider();
-    alice = (await addUser(provider, { email: 'alice@example.com' })).id;
-    bob = (await addUser(provider, { email: 'bob@example.com' })).id;
+    alice = (await addUser(provider, { email: 'alice@example.com' })).organizationId;
+    bob = (await addUser(provider, { email: 'bob@example.com' })).organizationId;
   });
 
   it('only sees what it made itself', async () => {
@@ -481,8 +481,8 @@ describe('menu designs', () => {
 
   beforeEach(async () => {
     provider = memoryProvider();
-    alice = (await addUser(provider, { email: 'alice@example.com' })).id;
-    bob = (await addUser(provider, { email: 'bob@example.com' })).id;
+    alice = (await addUser(provider, { email: 'alice@example.com' })).organizationId;
+    bob = (await addUser(provider, { email: 'bob@example.com' })).organizationId;
     menuId = (await provider.forOwner(alice).addMenu(new Menu(null, 'a', 'A', null))).id!;
   });
 
@@ -572,5 +572,29 @@ describe('users', () => {
     await expect(provider.updateUser('nobody', { status: 'ACTIVE' })).rejects.toMatchObject({ statusCode: 404 });
     // Keeping your own email is not a clash
     await expect(provider.updateUser(other.id, { email: 'b@example.com' })).resolves.toBeDefined();
+  });
+});
+
+describe('organizations', () => {
+  const provider = () => new LocalDataProvider('/nonexistent');
+
+  it('are created pending, listed oldest first, and updated', async () => {
+    const data = provider();
+    const first = await data.createOrganization({ name: 'First' });
+    const second = await data.createOrganization({ name: 'Second', status: 'ACTIVE' });
+    expect(first).toMatchObject({ name: 'First', status: 'PENDING', approvedAt: null });
+    expect((await data.getOrganizations()).map((o) => o.id)).toEqual([first.id, second.id]);
+    await data.updateOrganization(first.id, { status: 'ACTIVE' });
+    expect((await data.getOrganization(first.id))!.status).toBe('ACTIVE');
+    expect(await data.getOrganization('nope')).toBeNull();
+    await expect(data.updateOrganization('nope', { name: 'x' })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('are not left behind empty when the first person has a taken email', async () => {
+    const data = provider();
+    const user = await data.createOrganizationWithUser({ name: 'Brewing' }, { email: 'A@b.co' });
+    expect((await data.getOrganization(user.organizationId))!.name).toBe('Brewing');
+    await expect(data.createOrganizationWithUser({ name: 'Again' }, { email: 'a@b.co' })).rejects.toMatchObject({ statusCode: 409 });
+    expect(await data.getOrganizations()).toHaveLength(1);
   });
 });

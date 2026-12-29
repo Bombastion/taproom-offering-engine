@@ -48,10 +48,11 @@ test:watch` re-runs them as you edit. See `TESTING.md` at the repo root for runn
   - `/admin/pour-sizes` pour sizes (added, renamed, reordered and deleted in place)
   - `/admin/menus/:menuId/design/print` the print menu designer (see below)
   - `/admin/menus/:menuId/design/board` the menu board designer (see "The menu board designer")
-- `src/api.ts`: typed API calls. `src/auth.ts`: the stored sign-in. `src/usePendingUsers.ts`: the
-  admin user list that the Users screen and the "waiting for approval" dot share.
-- Accounts: `/signup` (request an account), `/account` (change password, sign out) and `/users`
-  (admins only: approve, reject, disable, change roles). Regular users get "not found" for `/users`.
+- `src/api.ts`: typed API calls. `src/auth.ts`: the stored sign-in. `src/useOrganizations.ts`: the
+  operator's organization list that the Organizations screen and the "waiting for approval" dot share.
+- Accounts: `/signup` (request an account for a new organization), `/account` (change password, sign
+  out) and `/organizations` (operators only: approve, reject, disable, enable). Everyone else gets
+  "not found" for `/organizations`.
 - `src/components/Screen.tsx`: the shared shell (top bar with Back and Home, breadcrumbs, tab bar).
 - `docker/`: nginx config used by the image.
 

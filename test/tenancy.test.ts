@@ -11,8 +11,9 @@ import { addUser, Fixture, memoryProvider, seed, sessionCookieFor, TINY_PNG } fr
 import { getPdf, plainText } from './pdf';
 
 /*
-Who can see and change whose data. Two users each have a full menu (the same fixture, so the same
-shapes) and the tests try everything one of them can do to the other's data through the API.
+Who can see and change whose data. Two users, each in their own organization, each have a full menu
+(the same fixture, so the same shapes) and the tests try everything one of them can do to the other's
+data through the API.
 The answer is always "that doesn't exist" (404; or 400 for the "list every one of these" endpoints,
 which find nothing to list), and nothing of the other user's changes.
 */
@@ -29,12 +30,12 @@ let b: Fixture;
 beforeEach(async () => {
   storage = memoryProvider();
   alice = await addUser(storage, { email: 'alice@example.com' });
-  bob = await addUser(storage, { email: 'bob@example.com', role: 'USER' });
-  a = await seed(storage.forOwner(alice.id));
-  b = await seed(storage.forOwner(bob.id));
+  bob = await addUser(storage, { email: 'bob@example.com' });
+  a = await seed(storage.forOwner(alice.organizationId));
+  b = await seed(storage.forOwner(bob.organizationId));
   // Alice has a print design saved, so an attempt to replace or remove it would show
-  await storage.forOwner(alice.id).setMenuDesign(a.menu.id!, 'print', { version: 1, footer: { show: true, text: 'Alice only' } });
-  await storage.forOwner(alice.id).setMenuDesign(a.menu.id!, 'board', { version: 1, canvas: { background: '#abcdef' } });
+  await storage.forOwner(alice.organizationId).setMenuDesign(a.menu.id!, 'print', { version: 1, footer: { show: true, text: 'Alice only' } });
+  await storage.forOwner(alice.organizationId).setMenuDesign(a.menu.id!, 'board', { version: 1, canvas: { background: '#abcdef' } });
   aliceCookie = await sessionCookieFor(storage, alice);
   bobCookie = await sessionCookieFor(storage, bob);
   app = createApp(storage);
@@ -50,7 +51,7 @@ const as = (cookie: string) => ({
 
 // Everything of one user's, as the API's own provider sees it, to compare before and after
 async function snapshot(user: User) {
-  const data = storage.forOwner(user.id);
+  const data = storage.forOwner(user.organizationId);
   const menus = await data.getMenus();
   return {
     menus,
@@ -74,7 +75,7 @@ describe('lists', () => {
   });
 
   it('are empty for a user who has made nothing', async () => {
-    const carol = await sessionCookieFor(storage, await addUser(storage, { email: 'carol@example.com', role: 'USER' }));
+    const carol = await sessionCookieFor(storage, await addUser(storage, { email: 'carol@example.com' }));
     for (const url of ['/api/menus', '/api/items', '/api/breweries', '/api/containers']) {
       expect((await as(carol).get(url)).body).toEqual([]);
     }
@@ -180,7 +181,7 @@ describe("someone else's data", () => {
 
 describe('menu designs', () => {
   it("are not shared: each user's menu is drawn with that user's own design", async () => {
-    await storage.forOwner(bob.id).setMenuDesign(b.menu.id!, 'print', { version: 1, footer: { show: true, text: 'Bob only' } });
+    await storage.forOwner(bob.organizationId).setMenuDesign(b.menu.id!, 'print', { version: 1, footer: { show: true, text: 'Bob only' } });
     const alicePage = plainText((await getPdf(app, `/menus/${a.menu.id}?format=print`)).pdf);
     const bobPage = plainText((await getPdf(app, `/menus/${b.menu.id}?format=print`)).pdf);
     expect(alicePage).toContain('Alice only');
@@ -207,23 +208,43 @@ describe('menu designs', () => {
     // Alice's board is not drawn like Bob's, which has no design of his own
     expect((await at(a.menu.id)).equals(await at(b.menu.id))).toBe(false);
     const bobBoard = await at(b.menu.id);
-    await storage.forOwner(alice.id).deleteMenuDesign(a.menu.id!, 'board');
+    await storage.forOwner(alice.organizationId).deleteMenuDesign(a.menu.id!, 'board');
     expect((await at(a.menu.id)).equals(bobBoard)).toBe(true);
   });
 
   it('cannot be saved on a menu that is not yours, whatever the design says', async () => {
     const res = await as(bobCookie).send('put', `/api/menus/${a.menu.id}/design/print`, { design: { footer: { text: 'Bob was here' } } });
     expect(res.status).toBe(404);
-    expect((await storage.forOwner(alice.id).getMenuDesign(a.menu.id!, 'print'))!.spec).toMatchObject({ footer: { text: 'Alice only' } });
+    expect((await storage.forOwner(alice.organizationId).getMenuDesign(a.menu.id!, 'print'))!.spec).toMatchObject({ footer: { text: 'Alice only' } });
   });
 });
 
 describe('what a new thing is owned by', () => {
   it('is the user who made it, whatever the request says', async () => {
-    const res = await as(bobCookie).send('post', '/api/menus', { displayName: 'Mine', ownerId: alice.id, owner: alice.id });
+    const res = await as(bobCookie).send('post', '/api/menus', { displayName: 'Mine', ownerId: alice.organizationId, owner: alice.organizationId, organizationId: alice.organizationId });
     expect(res.status).toBe(201);
-    expect(await storage.forOwner(bob.id).getMenu(res.body.id)).not.toBeNull();
-    expect(await storage.forOwner(alice.id).getMenu(res.body.id)).toBeNull();
+    expect(await storage.forOwner(bob.organizationId).getMenu(res.body.id)).not.toBeNull();
+    expect(await storage.forOwner(alice.organizationId).getMenu(res.body.id)).toBeNull();
+  });
+});
+
+describe('people in the same organization', () => {
+  it('work on the same menus, whoever made them', async () => {
+    const colleague = await addUser(storage, { email: 'colleague@example.com', organizationId: alice.organizationId });
+    const cookie = await sessionCookieFor(storage, colleague);
+    const created = await as(cookie).send('post', '/api/menus', { displayName: 'Patio' });
+    expect(created.status).toBe(201);
+    const names = async (who: string) => (await as(who).get('/api/menus')).body.map((m: { displayName: string }) => m.displayName);
+    expect(await names(cookie)).toEqual(['Currently On Tap', 'Patio']);
+    expect(await names(aliceCookie)).toEqual(['Currently On Tap', 'Patio']);
+    expect(await names(bobCookie)).toEqual(['Currently On Tap']);
+  });
+
+  it('keep them when one of them is disabled', async () => {
+    const colleague = await addUser(storage, { email: 'colleague@example.com', organizationId: alice.organizationId });
+    await storage.updateUser(alice.id, { status: 'DISABLED' });
+    expect((await as(aliceCookie).get('/api/menus')).status).toBe(401);
+    expect((await as(await sessionCookieFor(storage, colleague)).get('/api/menus')).body).toHaveLength(1);
   });
 });
 
@@ -317,7 +338,7 @@ describe('the API routes', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\/\/.*$/gm, '');
     const uses = source.match(/^.*\bdataProvider\b.*$/gm) ?? [];
-    expect(uses.map((line) => line.trim())).toEqual(['await this.scoped.run(this.dataProvider.forOwner(req.user.id), () => fn(req, res));']);
+    expect(uses.map((line) => line.trim())).toEqual(['await this.scoped.run(this.dataProvider.forOwner(req.user.organization.id), () => fn(req, res));']);
   });
 
   it('refuse to hand out data outside a request', () => {

@@ -37,7 +37,7 @@ describe('requiresAuth', () => {
     expect(requiresAuth(fakeRequest('POST', '/api/auth/signup'))).toBe(false);
     expect(requiresAuth(fakeRequest('GET', '/api/auth/config'))).toBe(false);
     expect(requiresAuth(fakeRequest('POST', '/api/auth/password'))).toBe(true);
-    expect(requiresAuth(fakeRequest('GET', '/api/admin/users'))).toBe(true);
+    expect(requiresAuth(fakeRequest('GET', '/api/operator/organizations'))).toBe(true);
     expect(requiresAuth(fakeRequest('POST', '/api/auth/logout'))).toBe(false);
     expect(requiresAuth(fakeRequest('GET', '/api/auth/me'))).toBe(true);
     expect(requiresAuth(fakeRequest('POST', '/api/auth/login/extra'))).toBe(true);
@@ -100,7 +100,14 @@ describe('sessionMiddleware and requireSession', () => {
     const cookie = await sessionCookieFor(provider, user);
     const res = await request(app).get('/api/menus').set('Cookie', cookie);
     expect(res.status).toBe(200);
-    expect(res.body.user).toEqual({ id: user.id, email: 'brewer@example.com', displayName: null, role: 'ADMIN' });
+    expect(res.body.user).toEqual({
+      id: user.id,
+      email: 'brewer@example.com',
+      displayName: null,
+      role: 'ADMIN',
+      isOperator: false,
+      organization: { id: user.organizationId, name: "Brewer@Example.com's taproom" },
+    });
   });
 
   it('finds the session cookie among other cookies', async () => {
@@ -134,6 +141,14 @@ describe('sessionMiddleware and requireSession', () => {
   it.each(['PENDING', 'DISABLED'] as const)('rejects a session whose user is %s', async (status) => {
     const user = await addUser(provider, { email: `${status}@example.com`, status });
     const cookie = await sessionCookieFor(provider, user);
+    const res = await request(app).get('/api/menus').set('Cookie', cookie);
+    expect(res.status).toBe(401);
+  });
+
+  it.each(['PENDING', 'DISABLED'] as const)('rejects a session whose organization is %s', async (status) => {
+    const user = await addUser(provider);
+    const cookie = await sessionCookieFor(provider, user);
+    await provider.updateOrganization(user.organizationId, { status });
     const res = await request(app).get('/api/menus').set('Cookie', cookie);
     expect(res.status).toBe(401);
   });

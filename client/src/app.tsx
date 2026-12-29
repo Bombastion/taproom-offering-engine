@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
 import { AccountPage } from './pages/AccountPage';
-import { UsersPage } from './pages/UsersPage';
+import { OrganizationsPage } from './pages/OrganizationsPage';
 import { Loading, LoadError } from './components/QueryState';
 import { HomePage } from './pages/HomePage';
 import { MenuPage } from './pages/MenuPage';
@@ -49,11 +49,11 @@ export function RequireSignIn() {
   return <Outlet />;
 }
 
-// Screens only admins can use. Everyone else gets "not found", like any other address that doesn't
+// Screens only operators can use. Everyone else gets "not found", like any other address that doesn't
 // exist for them. (The server refuses them too; this just doesn't offer what they can't use.)
-export function RequireAdmin() {
+export function RequireOperator() {
   const session = useSession();
-  if (session.status === 'signedIn' && session.user.role !== 'ADMIN') return <NotFoundPage />;
+  if (session.status === 'signedIn' && !session.user.isOperator) return <NotFoundPage />;
   return <Outlet />;
 }
 
@@ -64,7 +64,7 @@ export const routes: RouteObject[] = [
     element: <RequireSignIn />,
     children: [
       { path: '/account', element: <AccountPage /> },
-      { element: <RequireAdmin />, children: [{ path: '/users', element: <UsersPage /> }] },
+      { element: <RequireOperator />, children: [{ path: '/organizations', element: <OrganizationsPage /> }] },
       { path: '/', element: <HomePage /> },
       { path: '/menus/:menuId', element: <MenuPage /> },
       { path: '/menus/:menuId/design/print', element: <PrintDesignPage /> },

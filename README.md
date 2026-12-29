@@ -266,11 +266,11 @@ Any changes to the database are applied automatically when the app starts. If yo
 instead, unzip the new version **over the same folder** (keep your `.env` file, and keep the folder's
 name and location), then run `docker compose up --build -d`.
 
-**Staff who need to edit the menu.** Each account has its own menus, items and breweries, and accounts
-don't share them: someone who requests their own account starts with an empty app, not with yours. So
-people who maintain the same menu sign in with the same account (change its password from the Account
-screen when someone leaves). Separate accounts are for separate taprooms. See [Accounts and signing
-in](#accounts-and-signing-in) for the details.
+**Staff who need to edit the menu.** Menus, items and breweries belong to an organization, and there's
+no way yet to add a second person to one: someone who requests an account gets a new, empty
+organization, not yours. So people who maintain the same menu sign in with the same account (change its
+password from the Account screen when someone leaves). Separate organizations are for separate
+taprooms. See [Accounts and signing in](#accounts-and-signing-in) for the details.
 
 ## If something goes wrong
 
@@ -346,9 +346,9 @@ The settings file is `.env` (gitignored; Docker Compose reads it automatically).
 
 | Variable | Required | Description |
 | -------- | -------- | ----------- |
-| `TOE_ADMIN_PASSWORD` | **Yes** | The password for the first admin account. Docker Compose refuses to start without it. Use something long and random. Only used while there are no users; see [Accounts](#accounts-and-signing-in). |
-| `TOE_ADMIN_EMAIL` | No | What the first admin signs in with. Defaults to `admin`; the older name `TOE_ADMIN_USERNAME` still works. |
-| `TOE_SIGNUP_ENABLED` | No | Set to `false` to stop accepting requests for new accounts. On by default. See [Accounts](#accounts-and-signing-in). |
+| `TOE_ADMIN_PASSWORD` | **Yes** | The password for the first account, the operator. Docker Compose refuses to start without it. Use something long and random. Only used while there are no users; see [Accounts](#accounts-and-signing-in). |
+| `TOE_ADMIN_EMAIL` | No | What the first account signs in with. Defaults to `admin`; the older name `TOE_ADMIN_USERNAME` still works. |
+| `TOE_SIGNUP_ENABLED` | No | Set to `false` to stop accepting requests for new organizations. On by default. See [Accounts](#accounts-and-signing-in). |
 | `DOMAIN` | No | The domain Caddy serves, e.g. `menu.yourbrewery.com`. Defaults to `localhost`. A real domain gets a Let's Encrypt certificate automatically; `localhost` uses Caddy's own local certificate authority, so browsers show a certificate warning. Accepts a comma-separated list. |
 | `INTERNAL_DOMAIN` | No | A name that only resolves on your own network, e.g. `taproom.lan` from a DNS entry on your router. Caddy serves it with a certificate from its local CA. Keep it out of `DOMAIN`; see below. |
 | `HTTP_PORT`, `HTTPS_PORT` | No | Host ports Caddy listens on. Default `80` and `443`. Change them if something else on the machine already uses those (see below). |
@@ -442,26 +442,43 @@ secret is stored, signing out ends the session on the server, and a disabled acc
 on its next request. A normal sign-in lasts a day (and ends when the browser closes); "Keep me
 signed in" lasts 30 days. Failed sign-ins are limited to 30 per 10 minutes per IP address.
 
-#### Requesting and approving accounts
+#### Organizations
 
-Anyone can ask for an account from the sign-in screen ("Request one"): name (optional), email and
-a password of at least 10 characters. That creates a **pending** account, which can't sign in. An
-admin approves or rejects it on the **Users** screen (More menu → Users; a dot on the menu button
-shows when requests are waiting). There is no email: the applicant just finds out by trying to
-sign in again, and is told their account is waiting. The signup form answers the same whether or
-not the email already has an account, and an existing account is never changed by it. Requests
-are limited to 5 per hour per IP address.
+Menus, items, breweries, pour sizes and designs belong to an **organization**, and every account
+belongs to exactly one. Each account has a role in it (reader, writer or admin); for now every account
+is the admin of its own organization, and nothing limits what a role can do yet.
 
-Admins can also disable and re-enable accounts (which signs the person out and keeps their data),
-and make people admins or regular users. Nothing is ever deleted. Rejecting a request disables
-it, which keeps the email taken. You can't disable or demote yourself, and the last active admin
-can't be removed. Admins manage accounts, nothing more: they see only their own menus and items,
-like everyone. Everyone can change their own password on the Account screen (More menu →
+Separately from roles, an account can be an **operator**: whoever runs the installation. The first
+account is one. Operators approve and turn off organizations, and see only their own organization's
+menus and items, like everyone.
+
+#### Requesting and approving organizations
+
+Anyone can ask for an account from the sign-in screen ("Request one"): organization name, their own
+name (optional), email and a password of at least 10 characters. That creates a **pending**
+organization with a pending admin account, which can't sign in. An operator approves or rejects it on
+the **Organizations** screen (More menu → Organizations; a dot on the menu button shows when requests
+are waiting). There is no email: the applicant just finds out by trying to sign in again, and is told
+their account is waiting. The signup form answers the same whether or not the email already has an
+account, and an existing account is never changed by it. Requests are limited to 5 per hour per IP
+address.
+
+Operators can also disable and re-enable organizations. Disabling signs out everyone in it and keeps
+its data; its public menus keep working. Nothing is ever deleted. Rejecting a request disables it,
+which keeps the email taken. Operators can't disable their own organization, or the one holding the
+last active operator. Everyone can change their own password on the Account screen (More menu →
 Account); that signs their other browsers out.
 
 To stop taking new requests, set `TOE_SIGNUP_ENABLED=false` in `.env` and restart. The "Request one"
 link disappears and the server refuses new requests. Existing accounts, and requests already
 waiting for approval, are unaffected.
+
+#### Upgrading from separate accounts
+
+Versions before organizations gave each account its own data. On the first start after upgrading,
+every account gets an organization of its own, named after its display name (or its email), and is its
+admin; everything it had moves with it. Former admins become operators. **Back up the database first:**
+there is no automatic way back.
 
 #### Forgotten passwords
 
@@ -474,20 +491,19 @@ docker compose exec taproom-offering-engine npm run user:reset-password -- someo
 
 It asks for the new password twice without showing it (at least 10 characters), changes it, and
 signs that account out everywhere. It changes nothing else: a pending or disabled account stays
-that way. If the email isn't found, it lists the admin accounts, so this also works for an admin
-who has forgotten which email they used. Without a terminal (a script, say), pipe the password in
+that way. If the email isn't found, it lists the operator accounts, so this also works for an
+operator who has forgotten which email they used. Without a terminal (a script, say), pipe the password in
 with `--password-stdin`; the password is never taken as an argument, so it doesn't end up in shell
 history. Outside Docker, run `npm run user:reset-password -- <email>` with `DATABASE_URL` set.
 
-The first admin is created at startup, from `TOE_ADMIN_EMAIL` and `TOE_ADMIN_PASSWORD`, but only
+The first account (an operator, admin of an organization called "My taproom") is created at startup, from `TOE_ADMIN_EMAIL` and `TOE_ADMIN_PASSWORD`, but only
 while there are no users at all. After that the accounts live in the database: changing
 `TOE_ADMIN_PASSWORD` later does **not** change an existing account's password.
 
 #### Data ownership
 
-Everything the admin app manages belongs to one account.
-Another account's menus, items, etc., item or pour size produces a 404, and so does linking to it
-from your own data. The one exception is the public menu formats below, which are found by the
+Everything the admin app manages belongs to one organization. Asking for another organization's
+menu, item or pour size produces a 404, and so does linking to it from your own data. The one exception is the public menu formats below, which are found by the
 menu's link and don't require login.
 
 ### Public menu URLs
@@ -560,7 +576,7 @@ None of the tests need a database. See [TESTING.md](TESTING.md) for more.
 
 ```
 server.ts, app.ts       Entry point and Express app (middleware, routes)
-routes/                 menus.ts (public formats), api.ts (menu data and design API), auth.ts (sign in/out, signup, password), admin.ts (managing accounts)
+routes/                 menus.ts (public formats), api.ts (menu data and design API), auth.ts (sign in/out, signup, password), operator.ts (approving and disabling organizations)
 auth/                   Password hashing, sessions, creating the first admin, password reset, settings
 scripts/                Commands run on the server (reset-password)
 middleware/             Session check, same-origin check and rate limits

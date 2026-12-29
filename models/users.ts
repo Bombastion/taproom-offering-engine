@@ -1,9 +1,12 @@
 // Who can sign in to the admin app. See auth/ for how they sign in and routes/auth.ts for the API.
 
-export type UserRole = 'USER' | 'ADMIN';
+import { Organization } from './organizations';
 
-// PENDING: signed up, waiting for an admin to approve them. DISABLED: turned away or turned off.
-// Only ACTIVE users can sign in.
+// What someone may do within their organization. Each role includes the ones before it.
+export type UserRole = 'READER' | 'WRITER' | 'ADMIN';
+
+// PENDING: signed up, waiting to be approved. DISABLED: turned away or turned off.
+// Only ACTIVE users of an ACTIVE organization can sign in.
 export type UserStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';
 
 export interface User {
@@ -13,7 +16,10 @@ export interface User {
     displayName: string | null;
     // Null means the account can't sign in
     passwordHash: string | null;
+    organizationId: string;
     role: UserRole;
+    // Runs the server: approves and disables organizations. Separate from the role.
+    isOperator: boolean;
     status: UserStatus;
     createdAt: Date;
     approvedAt: Date | null;
@@ -25,7 +31,9 @@ export interface NewUser {
     email: string;
     displayName?: string | null;
     passwordHash?: string | null;
+    organizationId: string;
     role?: UserRole;
+    isOperator?: boolean;
     status?: UserStatus;
 }
 
@@ -40,35 +48,25 @@ export interface Session {
 // The fields of a user that can be changed after it's created
 export type UserUpdate = Partial<Pick<User, 'email' | 'displayName' | 'passwordHash' | 'role' | 'status' | 'approvedAt' | 'approvedById'>>;
 
-// The parts of a user that are safe to send to the client
+// The parts of a user that are safe to send to the client, with the organization they're in
 export interface PublicUser {
     id: string;
     email: string;
     displayName: string | null;
     role: UserRole;
+    isOperator: boolean;
+    organization: { id: string; name: string };
 }
 
-// What an admin sees of an account on the Users screen: no password hash
-export interface AdminUser extends PublicUser {
-    status: UserStatus;
-    createdAt: Date;
-    approvedAt: Date | null;
-}
-
-export function toAdminUser(user: User): AdminUser {
+export function toPublicUser(user: User, organization: Organization): PublicUser {
     return {
         id: user.id,
         email: user.email,
         displayName: user.displayName,
         role: user.role,
-        status: user.status,
-        createdAt: user.createdAt,
-        approvedAt: user.approvedAt,
+        isOperator: user.isOperator,
+        organization: { id: organization.id, name: organization.name },
     };
-}
-
-export function toPublicUser(user: User): PublicUser {
-    return { id: user.id, email: user.email, displayName: user.displayName, role: user.role };
 }
 
 export function normalizeEmail(email: string): string {

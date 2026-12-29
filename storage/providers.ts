@@ -3,6 +3,7 @@ import { ItemContainer, SaleContainer } from '../models/containers';
 import { Item } from "../models/items";
 import { Brewery } from '../models/breweries';
 import { Menu, MenuItem, SubMenu } from '../models/menus';
+import { NewOrganization, Organization, OrganizationUpdate } from '../models/organizations';
 import { NewUser, normalizeEmail, Session, User, UserUpdate } from '../models/users';
 import {v4 as uuidv4} from 'uuid';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
@@ -35,19 +36,20 @@ function toStoredMenuDesign(row: { id: string; menuId: string; view: string; ver
 
 export abstract class DataProvider {
     /*
-    Everything a user owns (breweries, pour sizes, prices, items, menus, sections and menu items)
-    is stamped with that user's ID, and nobody else can see or change it.
+    Everything an organization owns (breweries, pour sizes, prices, items, menus, sections and menu
+    items) is stamped with its ID, and nobody outside it can see or change it.
 
     A provider made directly (new PrismaDataProvider(...)) is the *unscoped* one: it can read
     anything, which is what the public menu views need since they look a menu up by its ID alone
     and have no signed-in user. It can't create owned data, though, because it doesn't know whose
-    it would be. Everything that acts for a signed-in user goes through forOwner() instead:
+    it would be. Everything that acts for a signed-in user goes through forOwner() instead, with
+    their organization's ID:
 
-    The provider it returns has the same methods, but only ever sees that user's data (another
-    user's IDs come back as "not found", and lists leave theirs out), creates data owned by that
-    user, and refuses to link to things the user doesn't own (an item at someone else's brewery, a
-    price in someone else's pour size). Users and sessions aren't owned data, and work the same on
-    both.
+    The provider it returns has the same methods, but only ever sees that organization's data
+    (another's IDs come back as "not found", and lists leave theirs out), creates data owned by it,
+    and refuses to link to things it doesn't own (an item at someone else's brewery, a price in
+    someone else's pour size). Organizations, users and sessions aren't owned data, and work the
+    same on both.
     */
     abstract forOwner(ownerId: string): DataProvider;
 
@@ -127,6 +129,18 @@ export abstract class DataProvider {
     // Goes back to the default design. Returns true if there was one stored.
     abstract deleteMenuDesign(menuId: string, view: DesignView): Promise<boolean>;
 
+    // ---- Organizations ----
+
+    abstract createOrganization(organization: NewOrganization): Promise<Organization>;
+    abstract getOrganization(id: string): Promise<Organization | null>;
+    // Every organization, oldest first
+    abstract getOrganizations(): Promise<Array<Organization>>;
+    // Refuses with a 404 if there is no such organization
+    abstract updateOrganization(id: string, fields: OrganizationUpdate): Promise<Organization>;
+    // A new organization together with its first person, or neither of them. Refuses with a 409 if
+    // the email is taken.
+    abstract createOrganizationWithUser(organization: NewOrganization, user: Omit<NewUser, 'organizationId'>): Promise<User>;
+
     // ---- Users and sessions ----
 
     // Creates a user, lowercasing the email. Refuses with a 409 if that email is taken.
@@ -153,7 +167,7 @@ export abstract class DataProvider {
 
 export class PrismaDataProvider extends DataProvider {
     prismaClient: PrismaClient
-    // The user whose data this provider is limited to, or null for the unscoped provider (see
+    // The organization whose data this provider is limited to, or null for the unscoped provider (see
     // DataProvider.forOwner)
     ownerId: string | null
 
@@ -168,8 +182,8 @@ export class PrismaDataProvider extends DataProvider {
             if (this.ownerId === ownerId) {
                 return this;
             }
-            // Widening or switching a user's view must never be possible from inside the app
-            throw new Error('This provider is already limited to a user');
+            // Widening or switching an organization's view must never be possible from inside the app
+            throw new Error('This provider is already limited to an organization');
         }
         return new PrismaDataProvider(this.prismaClient, ownerId);
     }
@@ -182,7 +196,7 @@ export class PrismaDataProvider extends DataProvider {
     // The owner to put on anything created
     private owner(): string {
         if (this.ownerId === null) {
-            throw new Error('Data can only be created through forOwner(userId), so it has an owner');
+            throw new Error('Data can only be created through forOwner(organizationId), so it has an owner');
         }
         return this.ownerId;
     }
@@ -708,12 +722,62 @@ export class PrismaDataProvider extends DataProvider {
                     email: normalizeEmail(user.email),
                     displayName: user.displayName ?? null,
                     passwordHash: user.passwordHash ?? null,
-                    role: user.role ?? 'USER',
+                    organizationId: user.organizationId,
+                    role: user.role ?? 'READER',
+                    isOperator: user.isOperator ?? false,
                     status: user.status ?? 'PENDING',
                 }
             });
         } catch (e: any) {
             // Prisma's unique constraint violation
+            if (e?.code === 'P2002') {
+                throw new DataProviderError('An account with that email already exists', 409);
+            }
+            throw e;
+        }
+    }
+
+    async createOrganization(organization: NewOrganization): Promise<Organization> {
+        return await this.prismaClient.organization.create({
+            data: { name: organization.name, status: organization.status ?? 'PENDING' },
+        });
+    }
+
+    async getOrganization(id: string): Promise<Organization | null> {
+        return await this.prismaClient.organization.findUnique({ where: { id: id } });
+    }
+
+    async getOrganizations(): Promise<Array<Organization>> {
+        return await this.prismaClient.organization.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    }
+
+    async updateOrganization(id: string, fields: OrganizationUpdate): Promise<Organization> {
+        try {
+            return await this.prismaClient.organization.update({ where: { id: id }, data: { ...fields } });
+        } catch (e: any) {
+            // Prisma's "record to update not found"
+            if (e?.code === 'P2025') {
+                throw new DataProviderError(`Organization with ID ${id} does not exist`, 404);
+            }
+            throw e;
+        }
+    }
+
+    async createOrganizationWithUser(organization: NewOrganization, user: Omit<NewUser, 'organizationId'>): Promise<User> {
+        try {
+            // A nested write is one transaction, so a taken email leaves no empty organization behind
+            return await this.prismaClient.user.create({
+                data: {
+                    email: normalizeEmail(user.email),
+                    displayName: user.displayName ?? null,
+                    passwordHash: user.passwordHash ?? null,
+                    role: user.role ?? 'READER',
+                    isOperator: user.isOperator ?? false,
+                    status: user.status ?? 'PENDING',
+                    organization: { create: { name: organization.name, status: organization.status ?? 'PENDING' } },
+                }
+            });
+        } catch (e: any) {
             if (e?.code === 'P2002') {
                 throw new DataProviderError('An account with that email already exists', 409);
             }
@@ -793,6 +857,7 @@ export class LocalDataProvider extends DataProvider {
     MENU_ITEMS_KEY = "menuItems";
     MENUS_KEY = "menus";
     SUBMENUS_KEY = "submenus";
+    ORGANIZATIONS_KEY = "organizations";
     USERS_KEY = "users";
     SESSIONS_KEY = "sessions";
     MENU_DESIGNS_KEY = "menuDesigns";
@@ -802,7 +867,7 @@ export class LocalDataProvider extends DataProvider {
     // Who owns each entry, per table: id -> owner ID (null for entries made without an owner,
     // like the sample data, which only the unscoped provider can see)
     _owners: Map<string, Map<string, string | null>>;
-    // The user this provider is limited to, or null for the unscoped one (see DataProvider.forOwner)
+    // The organization this provider is limited to, or null for the unscoped one (see DataProvider.forOwner)
     ownerId: string | null;
 
     // `shared` is how forOwner() makes a scoped view onto the same data
@@ -824,6 +889,7 @@ export class LocalDataProvider extends DataProvider {
         this._cache.set(this.MENU_ITEMS_KEY, new Map);
         this._cache.set(this.MENUS_KEY, new Map);
         this._cache.set(this.SUBMENUS_KEY, new Map);
+        this._cache.set(this.ORGANIZATIONS_KEY, new Map);
         this._cache.set(this.USERS_KEY, new Map);
         this._cache.set(this.SESSIONS_KEY, new Map);
         this._cache.set(this.MENU_DESIGNS_KEY, new Map);
@@ -838,7 +904,7 @@ export class LocalDataProvider extends DataProvider {
             if (this.ownerId === ownerId) {
                 return this;
             }
-            throw new Error('This provider is already limited to a user');
+            throw new Error('This provider is already limited to an organization');
         }
         return new LocalDataProvider(this.dataFolder, { cache: this._cache, owners: this._owners }, ownerId);
     }
@@ -1300,7 +1366,7 @@ export class LocalDataProvider extends DataProvider {
 
     async setMenuDesign(menuId: string, view: DesignView, spec: unknown): Promise<StoredMenuDesign> {
         if (this.ownerId === null) {
-            throw new Error('Data can only be created through forOwner(userId), so it has an owner');
+            throw new Error('Data can only be created through forOwner(organizationId), so it has an owner');
         }
         if (!this.idExists(menuId, this.MENUS_KEY)) {
             throw new DataProviderError(`Menu with ID ${menuId} does not exist`, 404);
@@ -1326,7 +1392,9 @@ export class LocalDataProvider extends DataProvider {
             email: email,
             displayName: user.displayName ?? null,
             passwordHash: user.passwordHash ?? null,
-            role: user.role ?? 'USER',
+            organizationId: user.organizationId,
+            role: user.role ?? 'READER',
+            isOperator: user.isOperator ?? false,
             status: user.status ?? 'PENDING',
             createdAt: new Date(),
             approvedAt: null,
@@ -1334,6 +1402,48 @@ export class LocalDataProvider extends DataProvider {
         };
         this._cache.get(this.USERS_KEY)!.set(created.id, created);
         return { ...created };
+    }
+
+    async createOrganization(organization: NewOrganization): Promise<Organization> {
+        const created: Organization = {
+            id: uuidv4(),
+            name: organization.name,
+            status: organization.status ?? 'PENDING',
+            createdAt: new Date(),
+            approvedAt: null,
+            approvedById: null,
+        };
+        this._cache.get(this.ORGANIZATIONS_KEY)!.set(created.id, created);
+        return { ...created };
+    }
+
+    async getOrganization(id: string): Promise<Organization | null> {
+        const organization: Organization | undefined = this._cache.get(this.ORGANIZATIONS_KEY)!.get(id);
+        return organization ? { ...organization } : null;
+    }
+
+    async getOrganizations(): Promise<Array<Organization>> {
+        const all: Organization[] = [...(this._cache.get(this.ORGANIZATIONS_KEY)!.values() as IterableIterator<Organization>)];
+        return all.map((organization) => ({ ...organization })).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    }
+
+    async updateOrganization(id: string, fields: OrganizationUpdate): Promise<Organization> {
+        const organizations = this._cache.get(this.ORGANIZATIONS_KEY)!;
+        const existing: Organization | undefined = organizations.get(id);
+        if (!existing) {
+            throw new DataProviderError(`Organization with ID ${id} does not exist`, 404);
+        }
+        const updated: Organization = { ...existing, ...fields };
+        organizations.set(id, updated);
+        return { ...updated };
+    }
+
+    async createOrganizationWithUser(organization: NewOrganization, user: Omit<NewUser, 'organizationId'>): Promise<User> {
+        if (await this.getUserByEmail(user.email)) {
+            throw new DataProviderError('An account with that email already exists', 409);
+        }
+        const { id } = await this.createOrganization(organization);
+        return this.createUser({ ...user, organizationId: id });
     }
 
     async getUser(id: string): Promise<User | null> {

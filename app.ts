@@ -2,9 +2,9 @@ import express, { Express, Request, Response, NextFunction } from 'express';
 import { DataProvider } from './storage/providers';
 import { MenusRoutes } from './routes/menus';
 import { ApiRoutes } from './routes/api';
-import { AdminRoutes } from './routes/admin';
+import { OperatorRoutes } from './routes/operator';
 import { AuthRoutes } from './routes/auth';
-import { isApiPath, requireAdmin, requireSession, sameOriginWrites, sessionMiddleware } from './middleware/auth';
+import { isApiPath, requireOperator, requireSession, sameOriginWrites, sessionMiddleware } from './middleware/auth';
 import helmet from 'helmet';
 import { generalLimiter, loginLimiter, expensiveFormatLimiter, passwordLimiter, signupLimiter } from './middleware/rateLimits';
 
@@ -81,8 +81,9 @@ export function createApp(dataProvider: DataProvider): Express {
   app.use('/api/auth/signup', signupLimiter);
   app.use('/api/auth/password', passwordLimiter);
   app.use('/api/auth', new AuthRoutes(dataProvider).router);
-  // User management; admins only. Before ApiRoutes, whose catch-all would answer these with a 404.
-  app.use('/api/admin', requireAdmin, new AdminRoutes(dataProvider).router);
+  // Approving and disabling organizations; operators only. Before ApiRoutes, whose catch-all would
+  // answer these with a 404.
+  app.use('/api/operator', requireOperator, new OperatorRoutes(dataProvider).router);
   app.use('/api', new ApiRoutes(dataProvider).router);
 
   // Last-resort error handler: anything that reaches here escaped a route's own try/catch (or

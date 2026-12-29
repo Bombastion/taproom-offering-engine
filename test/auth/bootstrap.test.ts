@@ -17,7 +17,8 @@ describe('ensureBootstrapAdmin', () => {
   it('creates an active admin on an empty database', async () => {
     await ensureBootstrapAdmin(provider, { TOE_ADMIN_EMAIL: 'Owner@Example.com', TOE_ADMIN_PASSWORD: 's3cret' }, log);
     const admin = await provider.getUserByEmail('owner@example.com');
-    expect(admin).toMatchObject({ email: 'owner@example.com', role: 'ADMIN', status: 'ACTIVE' });
+    expect(admin).toMatchObject({ email: 'owner@example.com', role: 'ADMIN', isOperator: true, status: 'ACTIVE' });
+    expect(await provider.getOrganization(admin!.organizationId)).toMatchObject({ name: 'My taproom', status: 'ACTIVE' });
     expect(admin!.passwordHash).not.toBe('s3cret');
     expect(await verifyPassword('s3cret', admin!.passwordHash)).toBe(true);
     expect(await provider.countUsers()).toBe(1);
@@ -59,7 +60,7 @@ describe('ensureBootstrapAdmin', () => {
 
   describe('the placeholder admin left by the asset-owners migration', () => {
     async function addPlaceholder() {
-      return provider.createUser({ email: 'admin', displayName: 'Admin', role: 'ADMIN', status: 'ACTIVE' });
+      return addUser(provider, { email: 'admin', displayName: 'Admin', isOperator: true, password: null });
     }
 
     it('is adopted: it gets the configured email and password, and stays the only user', async () => {
@@ -73,9 +74,9 @@ describe('ensureBootstrapAdmin', () => {
 
     it('keeps owning the data it already owned', async () => {
       const placeholder = await addPlaceholder();
-      const brewery = await provider.forOwner(placeholder.id).addBrewery({ name: 'Old Brewery' } as any);
+      const brewery = await provider.forOwner(placeholder.organizationId).addBrewery({ name: 'Old Brewery' } as any);
       await ensureBootstrapAdmin(provider, { TOE_ADMIN_PASSWORD: 'pw' }, log);
-      expect(await provider.forOwner(placeholder.id).getBrewery(brewery.id!)).not.toBeNull();
+      expect(await provider.forOwner(placeholder.organizationId).getBrewery(brewery.id!)).not.toBeNull();
     });
 
     it('is not touched again once it has a password', async () => {
@@ -87,9 +88,9 @@ describe('ensureBootstrapAdmin', () => {
       expect(await verifyPassword('first', admin!.passwordHash)).toBe(true);
     });
 
-    it('is left alone when another admin can already sign in', async () => {
+    it('is left alone when another operator can already sign in', async () => {
       const placeholder = await addPlaceholder();
-      await addUser(provider, { email: 'real@example.com', password: 'pw', role: 'ADMIN' });
+      await addUser(provider, { email: 'real@example.com', password: 'pw', isOperator: true });
       await ensureBootstrapAdmin(provider, { TOE_ADMIN_EMAIL: 'owner@example.com', TOE_ADMIN_PASSWORD: 'changed' }, log);
       expect((await provider.getUser(placeholder.id))!.email).toBe('admin');
       expect(await provider.countUsers()).toBe(2);

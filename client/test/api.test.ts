@@ -118,10 +118,10 @@ describe('errors', () => {
   });
 
   it('reads the code and message from errors the server explains as JSON', async () => {
-    mockApi({ 'POST /api/auth/login': json({ code: 'pending', message: 'Your account is waiting for an admin to approve it.' }, 403) });
+    mockApi({ 'POST /api/auth/login': json({ code: 'pending', message: 'Your account is waiting to be approved.' }, 403) });
     const error = await api.login('new@example.com', 'pw', false).catch((e) => e);
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ status: 403, code: 'pending', message: 'Your account is waiting for an admin to approve it.' });
+    expect(error).toMatchObject({ status: 403, code: 'pending', message: 'Your account is waiting to be approved.' });
   });
 
   it('has no code on plain-text errors', async () => {

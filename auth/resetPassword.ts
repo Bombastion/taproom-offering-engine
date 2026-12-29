@@ -6,7 +6,7 @@ import { normalizeEmail, User } from '../models/users';
 The logic behind `npm run user:reset-password`, for when somebody is locked out and there's no
 "forgot password" email: whoever can run commands on the server sets a new password for an
 account. It signs the account out everywhere, since a reset usually means somebody else may have
-had access. It changes nothing else about the account (not its role or status), so a pending or
+had access. It changes nothing else about the account (not its role, status or organization), so a pending or
 disabled account stays that way.
 */
 
@@ -23,10 +23,10 @@ export async function resetPassword(dataProvider: DataProvider, emailInput: stri
   const user = await dataProvider.getUserByEmail(normalizeEmail(emailInput));
   if (!user) {
     // This only runs for someone with access to the server, so it's fine to help them find the account
-    const admins = (await dataProvider.getUsers()).filter((u) => u.role === 'ADMIN').map((u) => u.email);
+    const operators = (await dataProvider.getUsers()).filter((u) => u.isOperator).map((u) => u.email);
     throw new ResetPasswordError(
       `There is no account with the email ${normalizeEmail(emailInput)}.` +
-        (admins.length > 0 ? ` Admin accounts: ${admins.join(', ')}.` : ' There are no accounts yet.'),
+        (operators.length > 0 ? ` Operator accounts: ${operators.join(', ')}.` : ' There are no accounts yet.'),
     );
   }
   const updated = await dataProvider.updateUser(user.id, { passwordHash: await hashPassword(password) });

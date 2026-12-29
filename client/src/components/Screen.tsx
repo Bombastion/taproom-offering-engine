@@ -2,7 +2,7 @@ import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { errorMessage } from '../api';
 import { useSignOut } from '../useSignOut';
-import { useIsAdmin, usePendingCount } from '../usePendingUsers';
+import { useIsOperator, usePendingCount } from '../useOrganizations';
 import { useToast } from './Toast';
 import { BackIcon, BreweryIcon, ChevronRight, GlassIcon, HomeIcon, ListIcon, MoreIcon, MugIcon, PourIcon } from './Icons';
 
@@ -123,7 +123,7 @@ function MoreMenu() {
   const wrapper = useRef<HTMLDivElement>(null);
   const toast = useToast();
   const signOut = useSignOut();
-  const isAdmin = useIsAdmin();
+  const isOperator = useIsOperator();
   const pending = usePendingCount();
 
   useEffect(() => {
@@ -160,9 +160,9 @@ function MoreMenu() {
           <Link to="/account" className="more-item" onClick={() => setOpen(false)}>
             Account
           </Link>
-          {isAdmin && (
-            <Link to="/users" className="more-item" onClick={() => setOpen(false)}>
-              Users
+          {isOperator && (
+            <Link to="/organizations" className="more-item" onClick={() => setOpen(false)}>
+              Organizations
               {pending > 0 && <span className="count-pill">{pending} waiting</span>}
             </Link>
           )}

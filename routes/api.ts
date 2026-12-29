@@ -22,8 +22,9 @@ The shapes returned here are tailored to the client's screens (menu list -> menu
 item editor) so each screen needs a single request, rather than mirroring the database tables
 one-to-one.
 
-Everything here belongs to the signed-in user: each request works through a data provider that is
-limited to that user's rows (DataProvider.forOwner), so another user's menus, items and so on
+Everything here belongs to the signed-in user's organization: each request works through a data
+provider that is limited to its rows (DataProvider.forOwner), so another organization's menus, items
+and so on
 aren't just hidden from the lists, they don't exist as far as a request is concerned (404). The
 handlers below must only use `this.data`, never the unscoped `this.dataProvider`; a test checks that.
 */
@@ -197,7 +198,7 @@ function parsePours(body: any): PourInput[] | null {
 }
 
 export class ApiRoutes extends Routes {
-  // The provider limited to the user making the current request. It's carried along with the
+  // The provider limited to the organization of the user making the current request. It's carried along with the
   // request (AsyncLocalStorage) so the handlers can reach it as this.data without passing it
   // around, and so one request can never pick up another's.
   private scoped = new AsyncLocalStorage<DataProvider>();
@@ -211,7 +212,7 @@ export class ApiRoutes extends Routes {
   }
 
   registerRoutes(): void {
-    // Wraps a handler so it runs as the signed-in user, and thrown DataProviderErrors become
+    // Wraps a handler so it works on the signed-in user's organization, and thrown DataProviderErrors become
     // proper 4xx responses.
     const handle = (fn: (req: Request, res: Response) => Promise<void>) => {
       return async (req: Request, res: Response) => {
@@ -221,7 +222,7 @@ export class ApiRoutes extends Routes {
             res.status(401).send('Sign in required');
             return;
           }
-          await this.scoped.run(this.dataProvider.forOwner(req.user.id), () => fn(req, res));
+          await this.scoped.run(this.dataProvider.forOwner(req.user.organization.id), () => fn(req, res));
         } catch (e: any) {
           this.handleError(res, e);
         }

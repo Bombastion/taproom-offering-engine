@@ -16,7 +16,11 @@ export type SessionUser = {
   id: string;
   email: string;
   displayName: string | null;
-  role: 'USER' | 'ADMIN';
+  // What they may do within their organization; each role includes the ones before it
+  role: 'READER' | 'WRITER' | 'ADMIN';
+  // Runs this installation: approves and disables organizations
+  isOperator: boolean;
+  organization: { id: string; name: string };
 };
 
 export type SessionState =

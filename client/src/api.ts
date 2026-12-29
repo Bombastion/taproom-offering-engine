@@ -153,11 +153,19 @@ export type ItemInput = {
 
 export type PourInput = { containerId: string; price: number };
 
-// An account as an admin sees it on the Users screen
-export type UserStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';
-export type AdminUser = SessionUser & { status: UserStatus; createdAt: string; approvedAt: string | null };
-export type UserCounts = Record<UserStatus, number>;
-export type UserList = { users: AdminUser[]; counts: UserCounts };
+// An organization as an operator sees it on the Organizations screen: who is in it, never
+// anything it owns (routes/operator.ts)
+export type OrganizationStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';
+export type OrganizationMember = Pick<SessionUser, 'id' | 'email' | 'displayName' | 'role'> & { status: OrganizationStatus };
+export type OperatorOrganization = {
+  id: string;
+  name: string;
+  status: OrganizationStatus;
+  createdAt: string;
+  approvedAt: string | null;
+  members: OrganizationMember[];
+};
+export type OrganizationList = { organizations: OperatorOrganization[]; counts: Record<OrganizationStatus, number> };
 
 // ---- Requests ----
 
@@ -246,21 +254,19 @@ export const api = {
   logout: () => request<void>('POST', '/auth/logout'),
   // Settings the sign-in screens need before anyone is signed in
   authConfig: () => request<{ signupEnabled: boolean }>('GET', '/auth/config'),
-  // Asks for an account; an admin has to approve it before it can sign in. The answer is the same
-  // whether or not the email already has one.
-  signup: (email: string, password: string, displayName: string | null) =>
-    request<{ status: 'pending' }>('POST', '/auth/signup', { email, password, displayName }),
+  // Asks for an account for a new organization; an operator has to approve it before it can sign
+  // in. The answer is the same whether or not the email already has one.
+  signup: (email: string, password: string, displayName: string | null, organizationName: string) =>
+    request<{ status: 'pending' }>('POST', '/auth/signup', { email, password, displayName, organizationName }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<void>('POST', '/auth/password', { currentPassword, newPassword }),
 
-  // Admins only
-  adminUsers: () => request<UserList>('GET', '/admin/users'),
-  approveUser: (userId: string) => request<AdminUser>('POST', `/admin/users/${encodeURIComponent(userId)}/approve`),
-  rejectUser: (userId: string) => request<AdminUser>('POST', `/admin/users/${encodeURIComponent(userId)}/reject`),
-  disableUser: (userId: string) => request<AdminUser>('POST', `/admin/users/${encodeURIComponent(userId)}/disable`),
-  enableUser: (userId: string) => request<AdminUser>('POST', `/admin/users/${encodeURIComponent(userId)}/enable`),
-  setUserRole: (userId: string, role: 'USER' | 'ADMIN') =>
-    request<AdminUser>('PATCH', `/admin/users/${encodeURIComponent(userId)}/role`, { role }),
+  // Operators only
+  organizations: () => request<OrganizationList>('GET', '/operator/organizations'),
+  approveOrganization: (id: string) => request<OperatorOrganization>('POST', `/operator/organizations/${encodeURIComponent(id)}/approve`),
+  rejectOrganization: (id: string) => request<OperatorOrganization>('POST', `/operator/organizations/${encodeURIComponent(id)}/reject`),
+  disableOrganization: (id: string) => request<OperatorOrganization>('POST', `/operator/organizations/${encodeURIComponent(id)}/disable`),
+  enableOrganization: (id: string) => request<OperatorOrganization>('POST', `/operator/organizations/${encodeURIComponent(id)}/enable`),
   // Who the browser's session cookie belongs to; a 401 means nobody
   me: () => request<{ user: SessionUser }>('GET', '/auth/me'),
 

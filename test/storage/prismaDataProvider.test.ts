@@ -33,6 +33,7 @@ function fakePrisma() {
     menu: fakeModel(),
     subMenu: fakeModel(),
     menuItem: fakeModel(),
+    organization: fakeModel(),
     user: fakeModel(),
     session: fakeModel(),
     menuDesign: { ...fakeModel(), upsert: vi.fn(async ({ create }: { create: object }) => ({ id: 'd1', updatedAt: new Date(), ...create })) },
@@ -475,28 +476,41 @@ describe('menu designs', () => {
 
 describe('users and sessions', () => {
   it('creates a user with a normalized email and the defaults', async () => {
-    await provider.createUser({ email: '  Brewer@Example.COM ' });
+    await provider.createUser({ organizationId: 'org-1', email: '  Brewer@Example.COM ' });
     expect(prisma.user.create).toHaveBeenCalledWith({
-      data: { email: 'brewer@example.com', displayName: null, passwordHash: null, role: 'USER', status: 'PENDING' },
+      data: { email: 'brewer@example.com', displayName: null, passwordHash: null, organizationId: 'org-1', role: 'READER', isOperator: false, status: 'PENDING' },
     });
   });
 
   it('passes along the role, status and password hash it is given', async () => {
-    await provider.createUser({ email: 'a@b.co', displayName: 'A', passwordHash: 'h', role: 'ADMIN', status: 'ACTIVE' });
+    await provider.createUser({ organizationId: 'org-1', email: 'a@b.co', displayName: 'A', passwordHash: 'h', role: 'ADMIN', status: 'ACTIVE' });
     expect(prisma.user.create).toHaveBeenCalledWith({
-      data: { email: 'a@b.co', displayName: 'A', passwordHash: 'h', role: 'ADMIN', status: 'ACTIVE' },
+      data: { email: 'a@b.co', displayName: 'A', passwordHash: 'h', organizationId: 'org-1', role: 'ADMIN', isOperator: false, status: 'ACTIVE' },
     });
+  });
+
+  it('creates an organization and its first user in one write', async () => {
+    await provider.createOrganizationWithUser({ name: 'Brewing' }, { email: 'A@b.co', role: 'ADMIN' });
+    expect(prisma.user.create).toHaveBeenCalledWith({
+      data: {
+        email: 'a@b.co', displayName: null, passwordHash: null, role: 'ADMIN', isOperator: false, status: 'PENDING',
+        organization: { create: { name: 'Brewing', status: 'PENDING' } },
+      },
+    });
+    expect(prisma.organization.create).not.toHaveBeenCalled();
+    prisma.user.create.mockRejectedValueOnce(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+    await expectProviderError(provider.createOrganizationWithUser({ name: 'Brewing' }, { email: 'a@b.co' }), 409, /already exists/);
   });
 
   it('turns a duplicate email (Prisma P2002) into a 409', async () => {
     prisma.user.create.mockRejectedValueOnce(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
-    await expectProviderError(provider.createUser({ email: 'a@b.co' }), 409, /already exists/);
+    await expectProviderError(provider.createUser({ organizationId: 'org-1', email: 'a@b.co' }), 409, /already exists/);
   });
 
   it('lets other database errors through untouched', async () => {
     const failure = new Error('connection lost');
     prisma.user.create.mockRejectedValueOnce(failure);
-    await expect(provider.createUser({ email: 'a@b.co' })).rejects.toBe(failure);
+    await expect(provider.createUser({ organizationId: 'org-1', email: 'a@b.co' })).rejects.toBe(failure);
   });
 
   it('looks users up by id, and by normalized email', async () => {
