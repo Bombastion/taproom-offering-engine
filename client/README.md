@@ -3,7 +3,7 @@
 A mobile-first web app for managing menus, sections (sub-menus) and items. It's a React +
 TypeScript app built with Vite, and it talks to the server's JSON API under `/api`
 (`routes/api.ts`, `routes/auth.ts`). People sign in with an email and password; the server keeps
-the session in an httpOnly cookie, so the app never stores a password or token. The first admin
+the session in an httpOnly cookie, so the app never stores a password or token. The first account
 is created from `TOE_ADMIN_EMAIL` / `TOE_ADMIN_PASSWORD` (see the main README).
 
 The app is served at `/admin/` on the same domain as the server, so no CORS setup is needed.
@@ -37,7 +37,7 @@ test:watch` re-runs them as you edit. See `TESTING.md` at the repo root for runn
 
 ## Layout
 
-- `src/main.tsx`: routes. Every screen has a real URL, so the phone's back gesture, reloads and
+- `src/app.tsx`: routes. Every screen has a real URL, so the phone's back gesture, reloads and
   shared links all work:
   - `/admin/` menus
   - `/admin/menus/:menuId` a menu's sections

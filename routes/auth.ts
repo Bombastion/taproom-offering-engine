@@ -56,6 +56,15 @@ export class AuthRoutes extends Routes {
       };
     };
 
+    // Signs the browser in as that account
+    const startSession = async (req: Request, res: Response, userId: string, remember: boolean) => {
+      const { token, id } = newSessionToken();
+      const now = new Date();
+      const ttl = remember ? REMEMBERED_SESSION_TTL_MS : SESSION_TTL_MS;
+      await this.dataProvider.createSession({ id, userId, createdAt: now, expiresAt: new Date(now.getTime() + ttl) });
+      setSessionCookie(req, res, token, remember);
+    };
+
     // Body: { email, password, remember? }. Wrong email and wrong password get the same answer
     // (and take the same time), so this can't be used to find out which emails have accounts.
     this.router.post('/login', handle(async (req, res) => {
@@ -89,17 +98,9 @@ export class AuthRoutes extends Routes {
       if (previous) {
         await this.dataProvider.deleteSession(sessionIdForToken(previous));
       }
-      const { token, id } = newSessionToken();
-      const now = new Date();
-      await this.dataProvider.createSession({
-        id,
-        userId: user.id,
-        createdAt: now,
-        expiresAt: new Date(now.getTime() + (remember ? REMEMBERED_SESSION_TTL_MS : SESSION_TTL_MS)),
-      });
-      setSessionCookie(req, res, token, remember);
+      await startSession(req, res, user.id, remember);
       // Housekeeping; nothing waits on it
-      this.dataProvider.deleteExpiredSessions(now).catch((e) => console.error(e));
+      this.dataProvider.deleteExpiredSessions(new Date()).catch((e) => console.error(e));
       res.json({ user: toPublicUser(user, organization) });
     }));
 
@@ -110,8 +111,8 @@ export class AuthRoutes extends Routes {
     }));
 
     // Body: { email, password, organizationName, displayName? }. Makes a PENDING organization with
-    // this person as its admin, for an operator to approve; they can't sign in until then. The answer is the same whether or not the email already has an
-    // account (and the password is hashed either way), so this can't be used to find out which
+    // this person as its admin, for an operator to approve; they can't sign in until then. The answer is
+    // the same whether or not the email already has an account (and the password is hashed either way), so this can't be used to find out which
     // emails do, and an existing account is never changed by it.
     this.router.post('/signup', handle(async (req, res) => {
       if (!signupEnabled()) throw new DataProviderError('Account requests are turned off.', 403);
@@ -171,10 +172,7 @@ export class AuthRoutes extends Routes {
       const { invitation, organization } = await openInvitation(req.body?.token);
       const { password, displayName } = newPersonFrom(req.body);
       const user = await this.dataProvider.acceptInvitation(invitation.id, { displayName, passwordHash: await hashPassword(password) });
-      const { token, id } = newSessionToken();
-      const now = new Date();
-      await this.dataProvider.createSession({ id, userId: user.id, createdAt: now, expiresAt: new Date(now.getTime() + SESSION_TTL_MS) });
-      setSessionCookie(req, res, token, false);
+      await startSession(req, res, user.id, false);
       res.status(201).json({ user: toPublicUser(user, organization) });
     }));
 

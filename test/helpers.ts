@@ -124,7 +124,8 @@ A small but realistic menu:
     Section "Guest Taps" (order 2): Guest Sour
     Section "Empty" (order 3): nothing
 */
-// Pass a provider limited to a user (provider.forOwner(user.id)) to make it that user's menu.
+// Pass a provider limited to an organization (provider.forOwner(user.organizationId)) to make it
+// that organization's menu.
 export async function seed(provider: DataProvider) {
   const example = await provider.addBrewery(new Brewery(null, 'Example Brewery', null, 'Nowhere, US'));
   const guestCo = await provider.addBrewery(new Brewery(null, 'Guest Co', TINY_PNG, null));
